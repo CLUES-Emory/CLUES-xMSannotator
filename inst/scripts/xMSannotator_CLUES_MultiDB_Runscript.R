@@ -1,7 +1,7 @@
 ###############################################################################
 # xMSannotator CLUES Multi-Database SLURM Run Script
 # Uses: CLUES.xMSannotator::advanced_annotation()
-# Date: 2026-11-22 (CLUES.xMSannotator 1.9.3)
+# Date: 2026-12-01 (CLUES.xMSannotator 1.9.4)
 # Note: Designed for SLURM array jobs with database mapfile support
 #       Run via: run_CLUES_xMSannotator.sh
 # Output: <output_dir>/<mode>/7-<mode>_<study>_xMSannotator/
@@ -468,10 +468,265 @@ cv_cols <- grep("_CV$", colnames(feature_table), value = TRUE, ignore.case = TRU
 metadata_cols <- unique(c(metadata_cols, cv_cols))
 qa_cols <- setdiff(intersect(metadata_cols, colnames(feature_table)), "feature_id")
 
+# --- README section "xlsx columns" (1.9.4): one row per column with its type, where it comes from, how it is made,
+#     its values (blank vs 0) and what it can and cannot be used for. Run values (settings, the prediction folder's
+#     model_summary.csv, injections annotated) are filled in here; the text matches the code of this runscript, the
+#     package (R/) and the Step 1 / RT_ESI_Prediction READMEs.
+final_stage <- if (redundancy_filtering) "Stage5_curated_results" else "Stage4b_confidence_levels"
+cr <- function(col, type, from, how, values, use) paste0("| ", col, " | ", type, " | ", from, " | ", how, " | ", values, " | ", use, " |")
+ppm_txt <- format(mass_tolerance * 1e6)
+fb_txt <- if (length(filter_by)) paste(filter_by, collapse = ", ") else "none"
+min_score <- 100 * 2 * correlation_threshold / ((time_tolerance * 0.1) + 1)^3   # get_min_chemscore() in R/chemscore_helpers.R
+n_inj <- length(sample_cols)
+s1_readme <- function(folder, file) sprintf("`%s-%s_%s_%s/%s-%s_%s_README.md`", substr(folder, 1, 1), lc_mode, study_id,
+                                           substring(folder, 3), lc_mode, study_id, file)
+bc_readme <- s1_readme("2-BatchCorrection", "BatchCorrection")
+ms2_readme <- s1_readme("4-MS2_Extraction", "MS2")
+grp_readme <- s1_readme("3-Feature_Grouping", "Feature_Groups")
+ms_val <- function(k) NA
+model_rel <- "the release named in the prediction folder's `SOURCE.txt`"
+if (use_rt_esi) {
+  ms_row <- rt_ms[rt_ms$lc_mode == lc_mode, , drop = FALSE]
+  ms_val <- function(k) if (k %in% names(ms_row)) ms_row[[k]][1] else NA
+  src_file <- file.path(rt_esi_dir, "SOURCE.txt")
+  rel_line <- if (file.exists(src_file)) grep("^models:", readLines(src_file, warn = FALSE), value = TRUE)[1] else NA
+  if (!is.na(rel_line)) model_rel <- sub(" *\\(.*$", "", sub("^models: *", "", rel_line))
+}
+no_pred <- if (use_rt_esi) "" else "**Blank in this run (no predictions).** "
+no_ms2 <- if (use_ms2) "" else "**Blank in this run (no Step 1 MS2 features file).** "
+clip_txt <- sprintf("clip = max(RT, void time %s s)", if (use_rt_esi) rt_void else "of the model")
+w95_txt <- if (use_rt_esi) sprintf("%.2f s", rt_window95) else "the model's window95"
+
+# Step 1 feature table QA columns: definitions as in Step 1 (9_readme_functions.R rd_feature_dict(), v1.11.x).
+# Study-dependent names (<blank label>_fc, <Sample_type>_detected_pct, <QC pool>_CV) are matched by pattern.
+fc_name <- grep("_fc$", qa_cols, value = TRUE)
+fc_label <- if (length(fc_name)) sub("_fc$", "", fc_name[1]) else "<label>"
+qa_row <- function(k) {
+  step1 <- paste0("Step 1 feature table `", k, "` (by `feature_id`)")
+  q <- switch(k,
+    rtmin = c("seconds", "earliest **apex** RT of the feature's detected (not gap-filled) peaks; not a peak start", "", ""),
+    rtmax = c("seconds", "latest apex RT of the feature's detected peaks; not a peak end", "", ""),
+    n_detected = c("integer", "injections of the Step 1 table (all sample types, blanks included) with a detected peak, not gap-filled", "0 to the injections in the table", ""),
+    n_filled = c("integer", "injections given a value by xcms gap filling (no peak detected there)", "", "Many filled values and few detected ones = a weak or sporadic feature"),
+    rt_range_10_90 = c("seconds", "90th - 10th percentile of the detected peaks' apex RTs (after RT alignment)", "", "Step 1 quality filter `max_rt_range`; wide = peaks of different compounds or poor alignment"),
+    mz_range_ppm = c("ppm", "(max - min) / median m/z of the detected peaks x 1e6", "", "Step 1 quality filter `max_mz_ppm`"),
+    median_snr_asari = c("number", "median over the detected peaks of: peak height / mean non-zero signal outside the peak (asari-style S/N)", "", ""),
+    frac_no_baseline = c("fraction 0-1", "fraction of the detected peaks whose signal at a peak boundary is > 20 % of the apex (the peak is not resolved to baseline)", "", "High = merged or truncated peaks; areas less reliable"),
+    median_dppm = c("ppm", "median xcms CentWave `dppm` of the detected peaks (m/z deviation within the peak, whole ppm steps)", "blank without CentWave `verboseColumns: true`", ""),
+    median_width = c("seconds", "median peak width (end - start) of the detected peaks", "", "Step 1 quality filters `min_width`, `max_width`"),
+    median_n_scans = c("integer", "median number of scans with signal inside the detected peaks", "", "Few scans = poorly sampled peak"),
+    Overall_detected_pct = c("%", "% of the injections of the Step 1 table with a detected (not gap-filled) peak", "0-100", "The Step 2 table annotated here keeps features detected in at least the Step 1 `missing_pct_filter` share"),
+    Overall_nonzero_pct = c("%", "% of the injections with a value > 0, gap-filled values included", "0-100", ""),
+    Study_Sample_CV = c("%", "100 x SD / mean of the non-zero intensities of the injections with Sample_type `Study_Sample` (gap-filled values included)", "blank with fewer than 3 non-zero values", "**Uncorrected** intensities: the batch-corrected CVs are in the Step 1 LIMMA table. Includes biological variation"),
+    NULL)
+  if (is.null(q)) {
+    if (k == fc_name[1] && length(fc_name)) {
+      q <- c("number", paste0("blank fold change: per batch, max intensity over the sample injections / max(mean intensity over the blank injections, a floor); ",
+                              "then the max over batches. Uncorrected, gap-filled values. The sample types, blank types and floor of this study are in the Step 1 README ", bc_readme),
+             "blank when no batch has both blank and sample injections",
+             if (use_feature_groups) "Every feature annotated here is in a Step 1 Stage 3 group, so it is above the Stage 3 blank threshold or has no blank value" else
+               sprintf("This run annotated features with this value >= %s (`fc_threshold`)", fc_threshold))
+    } else if (identical(k, paste0(fc_label, "_status"))) {
+      q <- c("text", paste0("`Not_in_blank`: no blank injection has signal; `Above_blank`: `", fc_label, "_fc` above the Step 1 threshold (YAML `blank_foldchange`; value in ",
+                            bc_readme, "); `Blank_level`: at or below it; `No_blank_injections`"), "the four values", "")
+    } else if (grepl("_detected_pct$", k)) {
+      q <- c("%", paste0("% of the `", sub("_detected_pct$", "", k), "` injections (a Sample_type with >= 3 injections) with a detected (not gap-filled) peak"), "0-100", "")
+    } else if (grepl("_nonzero_pct$", k)) {
+      q <- c("%", paste0("% of the `", sub("_nonzero_pct$", "", k), "` injections with a value > 0 (gap-filled included)"), "0-100", "")
+    } else if (grepl("_CV$", k)) {
+      q <- c("%", paste0("100 x SD / mean of the non-zero intensities of the injections whose Sample.ID matches `", sub("_CV$", "", k),
+                         "` (a QC pool, Step 1 `qc_pool_names`, matched as a regular expression)"), "blank with fewer than 3 non-zero values",
+             "**Uncorrected** intensities (batch-corrected CVs: Step 1 LIMMA table). A pool CV measures analytical precision of the feature")
+    } else if (k %in% c("peak_quality", "alignment_score", "combined_score", "quality_category", "peak_shape", "passed_filter",
+                        "Overall_detect_pct", "Study_Sample_detect_pct")) {
+      q <- c("as in Step 1", "quality column of Step 1 before v1.6.0", "", "Described in the README of the Step 1 version that made the table")
+    } else {
+      q <- c("as in Step 1", "Step 1 feature table column", "", paste("Described in", bc_readme))
+    }
+  }
+  cr(paste0("`", k, "`"), q[1], step1, q[2], if (nzchar(q[3])) q[3] else "", q[4])
+}
+
+xlsx_columns <- c(
+  "## xlsx columns",
+  paste0("**Rows.** One row per compound x adduct (or isotope peak) x feature: the `", final_stage, "` rows of xMSannotator,"),
+  sprintf("i.e. for each annotation only the rows in its largest module and within %s s (`time_tolerance`), Confidence 0 rows included.", time_tolerance),
+  "An annotation is one compound at one retention-time cluster (`compound_id`, `rt_cluster`); a feature can carry",
+  "annotations of several compounds (`MatchCategory` `Multiple`), each on its own rows. Each database has its own xlsx;",
+  "a feature annotated in several databases appears in each.",
+  sprintf("**Features annotated:** %s. **Intensities:** the uncorrected (Unadjusted) Step 1 table (Inputs), %s injections (the sample mapfile without the blank sample types %s).",
+          if (use_feature_groups) "those in a Step 1 Stage 3 feature group (features at blank level are in no group and not annotated)"
+          else sprintf("those with blank fold change >= %s (`fc_threshold`)", fc_threshold),
+          format(n_inj, big.mark = ","), paste(blank_names, collapse = ", ")),
+  "**Blank cell** = no value (not 0). Columns in file order; positions of the METADATA columns depend on the database.",
+  "**Reading in R:** `readxl::read_excel()` guesses each column's type from the first 1,000 rows; a column that is blank there",
+  "(e.g. `rt_esi_no_prediction_reason`) is read as empty. Use `guess_max = 1e6` (or `col_types = \"text\"` for such columns).",
+  "**Which columns change Confidence or score:** none of the columns after `n_rt_clusters`; they were added afterwards for information.", "",
+  "### xMSannotator annotation (columns 1-23)", "",
+  "| Column | Type | From | How it is made | Values | Use and limits |", "|---|---|---|---|---|---|",
+  cr("`compound_id`", "text", "database DB file `compound_id`", "the compound row the feature's m/z matched", "one value per compound; the key format of this database is in `DATA_DICTIONARY.md`",
+     "Joins the METADATA columns and the RT / ionization predictions"),
+  cr("`Confidence`", "integer 0-4", "xMSannotator Stage 4 (`R/multilevelannotationstep4.R`)",
+     paste0("decision rules on the rows of one annotation, then limited to the evidence present (`cap_confidence_with_evidence()`): ",
+            "**3** isotope rows plus at least one monoisotopic adduct row, all in one module and within `time_tolerance`; **2** two or more distinct adducts, same module and RT; ",
+            "**1** a single primary adduct (`level1_primary_adducts`: ", paste(level1_primary_adducts, collapse = ", "), ") on a monoisotopic row; ",
+            "**4** only for `boosted_compounds` (this run: ", if (is.null(boosted_compounds)) "none" else "given", "). With `filter_by` (this run: ", fb_txt,
+            ") a compound without that adduct gets at most 1 (0 when its score is below 10) and the later evidence upgrade at most 2"),
+     "0 None, 1 Low, 2 Medium, 3 High, 4 Confirmed",
+     "Uses mass, adducts, isotopes, intensity correlation and co-elution only: no RT prediction, MS2 or authentic standard. Compares candidates within this database only. Several isomers can share the same level (see `isomer_rank`)"),
+  cr("`schymanski_level`", "text", "runscript", "from `Confidence`: 4 -> `1`, 3 -> `4a`, 2 -> `4b`, 1 and 0 -> `5` (section \"Schymanski level\")",
+     "`1`, `4a`, `4b`, `5`", "Level 4a / 4b = molecular formula supported; the named structure is one candidate for it"),
+  cr("`score`", "number >= 0", "xMSannotator Stage 3 (`get_chemscore()`, `R/chemscore_helpers.R`)",
+     sprintf(paste0("per compound and RT cluster, from its monoisotopic rows within %s s of the anchor feature, best module kept: (distinct adducts) x (rows with a weighted adduct) x (highest Pearson correlation ",
+                    "of the hub feature with the compound's other features, over the %s injections) x 10^(highest adduct weight present: %s for M+H / M-H, 1 for the others); ",
+                    "x 1 / (0.1 x RT spread + 1) (power 10 when the spread exceeds %s s); 0 when below the minimum ",
+                    "100 x 2 x `correlation_threshold` / (0.1 x `time_tolerance` + 1)^3 = %.1f; x c^c, c = the preliminary confidence (c = 0 gives 0); then x 100 when isotope rows are in the same module. ",
+                    "Rows spread wider than `time_tolerance` and single-row groups use a variant with linear weights. Full rules: `docs/xMSannotator_Workflow.md` (Stage 3) of CLUES-xMSannotator"),
+             time_tolerance, format(n_inj, big.mark = ","), primary_weight, time_tolerance, min_score),
+     "0 = no corroborating evidence; values span many orders of magnitude, set mainly by 10^weight and the isotope factor",
+     "Ranks the candidates of one feature within this database. Not a probability; not comparable between databases or studies"),
+  cr("`Module_RTclust`", "text", "xMSannotator Stage 1.5",
+     paste0("`<module>_<RT cluster>` of the feature. ", if (use_feature_groups) "This run: module = the Step 1 Stage 3 feature group (as an integer; equal to `feature_group` for Step 1 groups) and RT cluster always 1 (xMSannotator's WGCNA clustering not run)"
+            else "This run: WGCNA module of correlated features, split into RT clusters by kernel density (`peak_rt_width`)"),
+     "e.g. `46_1`", "Rows of one annotation must share it (module coherence) to reach Confidence 2 or 3"),
+  cr("`mz`", "number", "Step 1 feature table `mz`", "median m/z of the feature's detected peaks (xcms `mzmed`, before gap filling), 5 decimals", "", "The observed value; compare with `theoretical.mz`"),
+  cr("`time`", "seconds", "Step 1 feature table `time`", "median apex RT of the feature's detected peaks after RT alignment (xcms `rtmed`), 2 decimals", "", "Observed RT used by `rt_pred_error_sec` and `isomer_rt_term`"),
+  cr("`MatchCategory`", "text", "xMSannotator Stage 1 (`compute_multiple_matches()`)",
+     sprintf("`Multiple` when the feature's m/z matched more than one compound x adduct of this database within %s ppm (`mass_tolerance`), before any scoring; else `Unique`", ppm_txt),
+     "`Unique`, `Multiple`", "`Multiple`: other rows with the same `feature_id` hold the competing candidates of this database"),
+  cr("`theoretical.mz`", "number", "xMSannotator Stage 1-2",
+     "m/z expected for the compound as this adduct: (n x `MonoisotopicMass` + adduct mass) / charge (n = 2 for 2M adducts); isotope rows: the m/z of that isotope peak", "", ""),
+  cr("`delta_ppm`", "ppm >= 0", "xMSannotator Stage 4 (`compute_delta_ppm()`)", "1e6 x abs(`theoretical.mz` - `mz`) / `theoretical.mz`, 2 decimals",
+     sprintf("match window %s ppm (`mass_tolerance`; isotope rows `isotope_mass_tolerance`)", ppm_txt),
+     "Unsigned; the signed error is `mz` - `theoretical.mz`. On CLU0009 (Orbitrap), authentic-standard matches had a median of 0.33 ppm"),
+  cr("`Name`", "text", "database DB file `name`", "copied", "", "Name of the representative entry; merged entries in the METADATA columns (e.g. `member_names`)"),
+  cr("`Formula`", "text", "database DB file `molecular_formula`", "copied", "", "Defines the isomer groups (`isomer_group_n`)"),
+  cr("`MonoisotopicMass`", "Da", "database DB file `monoisotopic_mass`", "copied; adducts are computed from it",
+     "", "For a permanently charged compound (DB `charge` not 0) the mass of the ion (`DATA_DICTIONARY.md`)"),
+  cr("`Adduct`", "text", "xMSannotator Stage 1-2",
+     paste0("the adduct of the match, from `selected_adducts` (this run: ", paste(selected_adducts, collapse = ", "),
+            "); `[M]+` / `[M]-`: a permanently charged compound as the bare ion. Suffix `_[+n]`: the isotope peak n mass units above that adduct's monoisotopic ion"),
+     "", "Monoisotopic rows have no suffix"),
+  cr("`mean_int_vec`", "intensity", "xMSannotator", sprintf("arithmetic mean of the feature's intensities over the %s injections annotated (uncorrected, gap-filled values included)", format(n_inj, big.mark = ",")),
+     "", "Picks the hub feature (Stage 3) and the row the isomer terms are taken from; not a quantity for statistics"),
+  cr("`MD`", "number", "xMSannotator Stage 1 (`compute_mass_defect()`)",
+     sprintf("mass-defect bin written as `0.<bin>`, bin = (fractional part of `mz`) / `mass_defect_precision` (%s) rounded up", mass_defect_precision),
+     "e.g. m/z 141.0715: bin 8, `0.8`", "A label, not the mass defect: bins 8 and 80 are both `0.8`"),
+  cr("`peak`", "integer", "xMSannotator (`lexicographic_rank()`)", "xMSannotator's own feature number: rank of the feature by m/z, then RT, in the annotated table", "one per `feature_id`", "Internal; join on `feature_id`"),
+  cr("`isotopologue`", "text", "xMSannotator Stage 4 (enviPat, `identify_isotopologues_flag`)", "the isotope substitution matching an isotope row", "e.g. `13C:1`, `18O:1`; blank on monoisotopic rows", ""),
+  cr("`isotopologue_quality`", "text", "xMSannotator Stage 4", "`confirmed`: m/z and intensity ratio fit the expected isotope pattern; `mz_only`: the m/z fits, the intensity does not",
+     "blank on monoisotopic rows", "`mz_only` isotope rows are weaker evidence"),
+  cr("`Confidence_Level`", "text", "xMSannotator", "`Confidence` in words", "None, Low, Medium, High, Confirmed", ""),
+  cr("`rt_cluster`", "integer", "xMSannotator Stage 3-4 (`qualify_rt_clusters()`)",
+     sprintf("which of the compound's RT clusters the row is in: its matched features grouped so that no cluster spans more than %s s, numbered from the earliest", time_tolerance),
+     "1, 2, ...", sprintf("With `multi_rt_clusters` (this run: %s) a compound can be annotated at several RTs, each its own annotation", multi_rt_clusters)),
+  cr("`feature_id`", "text", "Step 1 feature table", "`F` + 5-digit xcms feature number", "e.g. `F06317`", "Joins every Step 1 table (`Feature ID` in the Steps 2-3 CSV files)"),
+  cr("`n_rt_clusters`", "integer", "xMSannotator (`count_rt_clusters()`)",
+     sprintf("RT clusters (no wider than %s s) among all of the compound's mass matches (all adducts and isotope peaks) before scoring", time_tolerance),
+     ">= 1", "1: the compound matched at one RT only; more: the annotation is the best of several candidate peaks, so a chance match is more likely"),
+  "",
+  "### RT and ionization-mode predictions (joined by `compound_id`)", "",
+  paste0("From `xmsannotator_rt_esi_predictions_", lc_mode, ".csv` (Inputs), made by `7-Data_Annotation/RT_ESI_Prediction/predict_rt_esi_bundle.R` ",
+         "of HighResolutionExposomics_Workflow with the models of ", model_rel, " (not retrained). ",
+         if (use_rt_esi) sprintf(paste0("The models were trained on CLUES authentic standards measured on this LC method: RT model `%s`, %s standards, ",
+                                        "cross-validated median absolute error %s s, window90 %s s, window95 %.2f s, void cutoff %s s; ionization-mode model on %s standards, ",
+                                        "%s of them detected in %s, cross-validated AUC %s (5 folds grouped by ring scaffold). Method, folds and limits: `MODEL_CARD.md` of the release."),
+                                 ms_val("rt_models"), ms_val("n_rt_standards"), ms_val("cv_median_abs_error_sec"), ms_val("window90_sec"), rt_window95, rt_void,
+                                 ms_val("esi_n"), ms_val("esi_n_detected"), lc_mode, ms_val("esi_cv_auc"))
+         else "This run had no prediction file: every column of this block is blank and the isomer score is not computed."), "",
+  "| Column | Type | From | How it is made | Values | Use and limits |", "|---|---|---|---|---|---|",
+  cr("`rt_pred_sec`", "seconds", "prediction file `rt_pred_sec`",
+     paste0(no_pred, "structure rows: RT predicted from the structure's SMILES (CDK descriptors) by the RT model; formula rows (a `compound_id` holding several structures, e.g. HMDB `HMF_<formula>`): median of the member structures' predictions"),
+     "blank = no prediction (`rt_esi_no_prediction_reason`)",
+     sprintf("About 95%% of standards fall within %s of their prediction in cross-validation; structures unlike the standards are extrapolations", w95_txt)),
+  cr("`rt_pred_min_sec`", "seconds", "prediction file", paste0(no_pred, "formula rows: lowest member prediction"), "blank on structure rows", "The spread over isomers, not an error bar"),
+  cr("`rt_pred_max_sec`", "seconds", "prediction file", paste0(no_pred, "formula rows: highest member prediction"), "blank on structure rows", "As `rt_pred_min_sec`"),
+  cr("`rt_pred_source`", "text", "prediction file", paste0(no_pred, "how `rt_pred_sec` was made"), "`structure`, `formula_members`", ""),
+  cr("`p_detected`", "probability 0-1", "prediction file `p_detected`",
+     paste0(no_pred, "predicted probability that the compound is detected in ", lc_mode, " on this LC method: a random forest on CDK descriptors of the SMILES, ",
+            "trained with label 1 = the standard was confirmed in this polarity in the CLUES reference library, 0 = recorded there as not detected or not applicable. ",
+            "Formula rows: the highest member value. 3 decimals"),
+     "1 = likely detected, 0 = unlikely; blank = no prediction",
+     "Detection, not ionization efficiency or intensity. Ranks standards well (AUC above) but does not separate compounds that have library MS2 spectra (AUC about 0.5, `MODEL_CARD.md`): any compound with a spectrum in this polarity ionizes in it. Used in `isomer_ion_term`; a low value lowers a candidate's rank, it does not exclude it"),
+  cr("`is_rt_standard`", "TRUE / FALSE", "prediction file", paste0(no_pred, "TRUE: the structure is a training standard of the RT model for this mode (its RT was measured on this method)"),
+     "", "Its measured RT (CLUES reference library; Steps 2-3 Level 1 matching) is better evidence than `rt_pred_sec`"),
+  cr("`rt_esi_no_prediction_reason`", "text", "prediction file `no_prediction_reason`; runscript",
+     paste0(no_pred, "why a prediction is missing: `not_in_prediction_file` (the `compound_id` is not in the file; set by the runscript), `formula_row_no_member_list` (formula row without member structures, e.g. RefMet lipids), ",
+            "`no_smiles`, `inchikey_mismatch` (SMILES does not give the row's InChIKey), `parse_failed`, `descriptor_timeout`, `rt_descriptors_failed` (RT only: `p_detected` can still be filled), `esi_descriptors_failed` (ionization only)"),
+     "blank = predicted", ""),
+  cr("`rt_pred_error_sec`", "seconds", "runscript", paste0(no_pred, "`time` - `rt_pred_sec`, 2 decimals, not clipped; formula rows: against the median"),
+     "positive = observed later than predicted", "Late eluters tend to be predicted early (`MODEL_CARD.md`)"),
+  cr("`rt_pred_within_w95`", "TRUE / FALSE", "runscript",
+     paste0(no_pred, sprintf("TRUE when abs(clip(`time`) - clip(`rt_pred_sec`)) <= window95 (%s), %s as in the model's cross-validation (two unretained compounds count as equal); ", w95_txt, clip_txt),
+            "formula rows: clip(`time`) within [clip(min) - window95, clip(max) + window95]"),
+     "blank = no prediction", "FALSE does not exclude a candidate: about 5% of standards fall outside window95"),
+  "",
+  paste0("### MS2 of the feature (joined by `feature_id`)"), "",
+  paste0("From Step 1 Stage 4 `", lc_mode, "-", study_id, "_MS2_Features.txt` (DDA injections). How scans are matched, assigned and merged: Step 1 README ", ms2_readme,
+         ". The spectra are in the MSP / MGF files of that folder; their library matches are in the Steps 2-3 `6-` folder, not here."), "",
+  "| Column | Type | From | How it is made | Values | Use and limits |", "|---|---|---|---|---|---|",
+  cr("`ms2_status`", "text", "MS2 features file `ms2_status`",
+     paste0(no_ms2, "`acquired`: usable scans matched (a spectrum is written unless no peak is left after cleaning); `isotope_triggered_only`: every matched scan isolated an isotope peak (M+1, M+2); ",
+            "`no_survey_signal`: scans assigned, none with survey intensity > 0; `assigned_to_other_feature`: every other scan went to a feature with a nearer apex; `none` (runscript): no MS2 scan matched the feature"),
+     "the five values", "Only `acquired` features have a spectrum"),
+  cr("`has_ms2`", "TRUE / FALSE", "runscript", paste0(no_ms2, "`ms2_status` = `acquired` and `ms2_n_peaks` > 0"), "", "TRUE = a spectrum of this feature is in the MSP / MGF"),
+  cr("`ms2_n_peaks`", "integer", "MS2 features file `n_peaks`",
+     paste0(no_ms2, "peaks in the written spectrum, after removing peaks at m/z > precursor - 0.5 and peaks below 1% of the base peak"), "0 for `assigned_to_other_feature` and `isotope_triggered_only`; blank when `ms2_status` is `none`", ""),
+  cr("`ms2_n_files`", "integer", "MS2 features file `n_files`", paste0(no_ms2, "DDA files with usable scans of the feature"), "blank when no scan matched", "Not the number of files merged into the spectrum"),
+  cr("`ms2_best_purity`", "fraction 0-1", "MS2 features file `best_purity`",
+     paste0(no_ms2, "in the MS1 survey scan of the best scan (highest survey intensity): intensity of the feature m/z and its 13C peaks inside the isolation window / all ion intensity in the window"),
+     "blank unless `acquired`, or when the window had no signal", "Low purity = other ions were co-isolated; the spectrum can be a mixture"),
+  cr("`ms2_spectrum_method`", "text", "MS2 features file `spectrum_method`",
+     paste0(no_ms2, "`file_best_consensus`: the best scan of each file merged and peaks kept only when found in enough of those scans (setting `min_files`); `best_scan`: the best scan alone"),
+     "blank unless acquired", "Consensus spectra are cleaner; settings in the Step 1 MS2 README"),
+  "",
+  "### Database METADATA columns (joined by `compound_id`)", "",
+  "Every column of the database's METADATA file except `compound_id`, in that file's order (e.g. IDs, InChIKey, SMILES, source labels, `pubmed_count`, `total_references`).",
+  "Each is described, with its source, fill rate and values, in `DATA_DICTIONARY.md` in the database folder.", "",
+  "### Isomer score and rank (computed per annotation after the METADATA join)", "",
+  "Isomers = annotations of this database with the same `Formula` and exactly the same set of `feature_id`; xMSannotator gives them the same",
+  "`Confidence` and `score`, so it cannot order them. Each term below is taken from the annotation's row with the highest `mean_int_vec`, then the",
+  "group mean is subtracted (0 = group average; a missing term counts as 0). All rows of an annotation carry the same values.",
+  sprintf("Weights (setting `isomer_score_weights`): RT %s, ionization %s, references %s, calibrated on CLU0162 C18 with out-of-fold predictions",
+          isomer_score_weights[["rt"]], isomer_score_weights[["ion"]], isomer_score_weights[["ref"]]),
+  "(truth: Level 1 standards and Level 2a MS2 matches, both well-studied compounds, so the references weight may favour well-known compounds).",
+  sprintf("This run: %s.", if (use_rt_esi) "predictions given, rank and score computed" else "no predictions: only `isomer_group_n` is filled"), "",
+  "| Column | Type | From | How it is made | Values | Use and limits |", "|---|---|---|---|---|---|",
+  cr("`isomer_group_n`", "integer", "runscript", "annotations in the isomer group", "1 = no isomer (the other isomer columns are then blank, `isomer_rank` 1)", "Large groups = the formula fits many structures in this database"),
+  cr("`isomer_rank`", "integer", "runscript", "rank of `isomer_score` in the group, 1 = highest; ties share the lower rank", "1 to `isomer_group_n`; blank without predictions",
+     "An order of plausibility, not an identification: the evidence level stays `schymanski_level`"),
+  cr("`isomer_score`", "number", "runscript",
+     sprintf("%s x `isomer_rt_term` + %s x `isomer_ion_term` + %s x `isomer_ref_term`, 4 decimals", isomer_score_weights[["rt"]], isomer_score_weights[["ion"]], isomer_score_weights[["ref"]]),
+     "relative to the group mean", "Compare only within one isomer group"),
+  cr("`isomer_score_noref`", "number", "runscript", "as `isomer_score` without the references term", "", "Use where well-known compounds should not be favoured"),
+  cr("`isomer_rt_term`", "number", "runscript",
+     sprintf("-0.5 x (e / sigma)^2 minus the group mean; e = clip(`time`) - clip(`rt_pred_sec`), %s; formula rows: distance of clip(`time`) outside [clip(min), clip(max)] (0 inside); sigma = window95 / 1.96%s",
+             clip_txt, if (use_rt_esi) sprintf(" = %.2f s", rt_window95 / 1.96) else ""),
+     "before centring: 0 at the predicted RT, -1.92 at one window95 away", "A missing prediction counts as the group average"),
+  cr("`isomer_ion_term`", "number", "runscript", "ln(`p_detected`), p limited to 0.001-0.999, minus the group mean",
+     "before centring: 0 at p = 1, -0.69 at 0.5, -2.30 at 0.1", "Matters when the isomers' `p_detected` differ widely; close values move the score little"),
+  cr("`isomer_ref_term`", "number", "runscript",
+     "ln(`total_references` + 1) minus the group mean; missing when `total_references` is blank or the row sums several structures (METADATA `n_member_structures` > 1)",
+     "", "`total_references` (PubMed + patent records, `DATA_DICTIONARY.md`) is a popularity prior, not evidence that the compound is in the sample"),
+  "",
+  "### Step 1 feature quality (joined by `feature_id`)", "",
+  paste0("From the uncorrected (Unadjusted) Step 1 feature table read (Inputs), described in the Step 1 README ", bc_readme,
+         ". \"Detected\" = a peak found by xcms peak picking; \"gap-filled\" = a value integrated afterwards where no peak was found."), "",
+  "| Column | Type | From | How it is made | Values | Use and limits |", "|---|---|---|---|---|---|",
+  if (length(qa_cols)) vapply(qa_cols, qa_row, "") else "| (none in this feature table) | | | | | |",
+  if (use_feature_groups) c("",
+    "### Step 1 feature group (joined by `feature_id`)", "",
+    "| Column | Type | From | How it is made | Values | Use and limits |", "|---|---|---|---|---|---|",
+    cr("`feature_group`", "integer", paste0("Step 1 Stage 3 `", lc_mode, "-", study_id, "_Feature_Groups.txt`"),
+       paste0("features of one compound (adducts, isotopes, in-source fragments) grouped: pairs of features close in RT and correlated in intensity (RAMClustR similarity) are linked and ",
+              "split by Markov clustering. Method and settings: Step 1 README ", grp_readme),
+       "1 to the number of groups, numbered by the RT of each group's earliest feature; numbers not comparable between runs or modes",
+       "Same as the module in `Module_RTclust`. A group is co-eluting, correlated features, not a confirmed compound")),
+  "")
+
 # --- Step-folder README: same content from every task of this mode (no task-specific values or times);
 #     written to a temporary file and renamed, so tasks running at the same time never leave a partial file ---
 readme_path <- file.path(step_dir, paste0(lc_mode, "-", study_id, "_xMSannotator_README.md"))
-final_stage <- if (redundancy_filtering) "Stage5_curated_results" else "Stage4b_confidence_levels"
 readme <- c(
   sprintf("# xMSannotator annotation: %s %s", study_id, lc_mode), "",
   "The Step 1 feature table annotated against each compound database of the mapfile, one database per SLURM array task",
@@ -511,74 +766,7 @@ readme <- c(
   sprintf("- MS2 features (Step 1 Stage 4): `%s`", if (use_ms2) ms2_features_path else "none"),
   sprintf("- RT / ionization-mode predictions: %s", if (use_rt_esi) sprintf("`%s` (md5 %s; window95 %.2f s, void %s s)", rt_esi_file,
           unname(tools::md5sum(rt_esi_file)), rt_window95, rt_void) else "none"), "",
-  "## xlsx columns",
-  "One row per compound x adduct or isotope x feature, columns in file order. Score and confidence compare candidates",
-  "within one database only. A blank cell is a missing value.", "",
-  "| Column | Source | Content |", "|---|---|---|",
-  "| `compound_id` | database | the compound's key in the database's DB and METADATA files |",
-  "| `Confidence` | xMSannotator Stage 4 | 0-4. 4: user-confirmed (`boosted_compounds`); 3: isotope rows and an adduct, module and RT coherent; 2: two or more adducts, coherent; 1: a single primary adduct (M+H / M-H); 0: none of these (e.g. a single other adduct) |",
-  "| `schymanski_level` | runscript | `Confidence` on the Schymanski scale (section \"Schymanski level\") |",
-  "| `score` | xMSannotator Stage 3 | chemical score: evidence from the adducts found, their intensity correlation (`correlation_threshold`), isotope peaks and the adduct weights. Higher = more evidence; not a probability |",
-  sprintf("| `Module_RTclust` | xMSannotator | `<module>_<RT cluster>`: the features of one module co-vary and co-elute. %s |",
-          if (use_feature_groups) "This run: the module is the Step 1 feature group (`feature_group`) and the RT cluster is always 1"
-          else "This run: WGCNA modules, sub-clustered by RT (no Step 1 feature groups)"),
-  "| `mz` | Step 1 feature table | the feature's m/z |",
-  "| `time` | Step 1 feature table | the feature's retention time, seconds |",
-  "| `MatchCategory` | xMSannotator Stage 1 | `Multiple`: the feature's m/z matched more than one compound x adduct of this database; `Unique`: one |",
-  "| `theoretical.mz` | xMSannotator Stage 1-2 | m/z expected for the compound as this adduct (isotope rows: as this isotope peak) |",
-  "| `delta_ppm` | xMSannotator | 1e6 x abs(`theoretical.mz` - `mz`) / `theoretical.mz`, 2 decimals, no sign |",
-  "| `Name`, `Formula`, `MonoisotopicMass` | database DB file | its `name`, `molecular_formula` and `monoisotopic_mass` (Da) |",
-  "| `Adduct` | xMSannotator | the adduct (setting `selected_adducts`; `[M]+` / `[M]-`: a permanently charged compound as the bare ion). Suffix `_[+n]`: isotope peak n mass units above that adduct's monoisotopic ion |",
-  "| `mean_int_vec` | xMSannotator | mean intensity of the feature over the injections annotated (the sample mapfile without the blank sample types; feature table values, gap-filled included) |",
-  "| `MD` | xMSannotator | mass-defect bin written as `0.<bin>`, bin = (fractional part of `mz`) / `mass_defect_precision` rounded up (m/z 141.0715: bin 8, `0.8`). A label, not the mass defect: bins 8 and 80 are both `0.8` |",
-  "| `peak` | xMSannotator | xMSannotator's own feature number (rank by m/z, then RT); one per `feature_id` |",
-  "| `isotopologue` | xMSannotator Stage 4 | isotope substitution of an isotope row (e.g. `13C:1`); blank on monoisotopic rows |",
-  "| `isotopologue_quality` | xMSannotator Stage 4 | `confirmed`: m/z and intensity ratio fit the expected pattern; `mz_only`: the m/z fits, the intensity does not; blank on monoisotopic rows |",
-  "| `Confidence_Level` | xMSannotator | `Confidence` in words: 0 None, 1 Low, 2 Medium, 3 High, 4 Confirmed |",
-  "| `rt_cluster` | xMSannotator Stage 4 | which of the compound's RT clusters the row is in (clusters of its matched features no wider than `time_tolerance`, numbered from the earliest). One annotation = (`compound_id`, `rt_cluster`): a compound can be annotated at several RTs (`multi_rt_clusters`) |",
-  "| `feature_id` | Step 1 feature table | the feature's ID in every Step 1 table (`Feature ID` in the Steps 2-3 CSV files) |",
-  "| `n_rt_clusters` | xMSannotator | RT clusters among the compound's mass matches before scoring. 1: matched at one RT only; more: the annotation is the best of several candidate peaks, so a chance match is more likely |",
-  "| `rt_pred_sec` ... `rt_pred_within_w95` (9 columns) | runscript, RT / ionization-mode predictions | section \"Columns added to the Stage 4b rows\" |",
-  "| `ms2_status` ... `ms2_spectrum_method` (6 columns) | runscript, Step 1 Stage 4 | same section |",
-  "| the METADATA columns | database METADATA file | every column except `compound_id`, in that file's order: `DATA_DICTIONARY.md` in the database folder |",
-  "| `isomer_group_n` ... `isomer_ref_term` (7 columns) | runscript | section \"Isomer score and rank\" |",
-  sprintf("| %s | Step 1 feature table | the feature's quality columns, from the uncorrected (Unadjusted) feature table read (Inputs): described in the Step 1 README `2-%s_%s_BatchCorrection/%s-%s_BatchCorrection_README.md`. The `_CV` columns are of the uncorrected intensities |",
-          if (length(qa_cols)) paste0("`", qa_cols, "`", collapse = ", ") else "(none in this feature table)",
-          lc_mode, study_id, lc_mode, study_id),
-  if (use_feature_groups) sprintf(
-    "| `feature_group` | Step 1 Stage 3 | the feature's group: `3-%s_%s_Feature_Grouping/%s-%s_Feature_Groups_README.md` |",
-    lc_mode, study_id, lc_mode, study_id),
-  "",
-  "## Columns added to the Stage 4b rows (before the METADATA and feature joins)",
-  "Confidence, score and the rows are unchanged; these columns are information only.",
-  "- `rt_pred_sec`: predicted RT of the compound (formula rows, e.g. HMDB `HMF_`: median of the member structures);",
-  "  `rt_pred_min_sec` / `rt_pred_max_sec`: for formula rows, the range of the members' predictions (not an error bar);",
-  "  `rt_pred_source`: structure / formula_members; `rt_pred_error_sec` = observed RT - `rt_pred_sec`;",
-  "  `rt_pred_within_w95`: |observed - predicted| <= window95 (formula rows: observed within [min - window95, max + window95]),",
-  "  both RTs clipped at the void time as in the model's cross-validation; `p_detected`: predicted probability that the",
-  "  compound is detected in this polarity (formula rows: highest member); `is_rt_standard`: a training standard of the RT",
-  "  model; `rt_esi_no_prediction_reason`.",
-  "- `ms2_status` (Step 1 Stage 4: acquired / isotope_triggered_only / assigned_to_other_feature / no_survey_signal; none =",
-  "  no MS2 scan matched the feature); `has_ms2` (acquired with a spectrum); `ms2_n_peaks`; `ms2_n_files`;",
-  "  `ms2_best_purity` (share of the isolation-window ion signal that belongs to the feature in the best scan, 0-1);",
-  "  `ms2_spectrum_method`. The spectra are in the Step 1 `4-` folder (MSP / MGF).", "",
-  "## Isomer score and rank (after the METADATA join)",
-  "An annotation is one (`compound_id`, `rt_cluster`); its rows (adducts, isotopes) share one set of values. Isomers =",
-  "annotations with the same `Formula` and the same set of features, which xMSannotator scores identically.",
-  "- `isomer_group_n`: annotations in the isomer group (1 = no isomer; the score columns are then empty).",
-  "- `isomer_rt_term`: -0.5 (RT error / sigma)^2, sigma = window95 / 1.96, both RTs clipped at the void (formula rows: distance",
-  "  outside the member range); `isomer_ion_term`: ln(`p_detected`); `isomer_ref_term`: ln(`total_references` + 1), missing",
-  "  when blank or when the row sums several structures. Each term from the annotation's most intense row and centred on",
-  "  the group mean, so 0 = group average (also used for a missing value).",
-  sprintf("- `isomer_score` = %s x RT + %s x ionization + %s x references (setting `isomer_score_weights`); `isomer_score_noref`",
-          isomer_score_weights[["rt"]], isomer_score_weights[["ion"]], isomer_score_weights[["ref"]]),
-  "  leaves the references out; `isomer_rank`: rank of `isomer_score` in the group (1 = best, ties share the rank).",
-  "- Without RT / ionization-mode predictions (`rt_esi_prediction_dir` not set) the score is not computed: `isomer_rank`,",
-  "  `isomer_score`, `isomer_score_noref` and the three term columns are blank; `isomer_group_n` is still filled.",
-  sprintf("  This run: %s.", if (use_rt_esi) "predictions given, rank and score computed" else "no predictions, rank and score columns blank"),
-  "- Information only: confidence, score and rows are unchanged. Weights calibrated on CLU0162 C18 (out-of-fold; truth =",
-  "  Level 1 standards and Level 2a MS2 matches, both well-studied compounds). `total_references` is a popularity prior,",
-  "  not evidence about the feature; use `isomer_score_noref` where that should not count.", "",
+  xlsx_columns,
   "## Schymanski level (column after `Confidence`)",
   "`schymanski_level` restates `Confidence` on the Schymanski et al. 2014 scale (doi:10.1021/es5002105); `Confidence` is",
   "unchanged. Level 4 (molecular formula) is split by the evidence xMSannotator used; 4a / 4b are this pipeline's split.",
