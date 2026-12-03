@@ -1,3 +1,30 @@
+# CLUES.xMSannotator 1.9.4
+
+## MultiDB runscript: the generated README is a full column dictionary
+
+* The mode README section "xlsx columns" now has one row per column (no grouped
+  rows) with six fields: type, where the value comes from (file, step,
+  function), how it is made, its values (blank vs 0), and its use and limits.
+  Grouped by origin: xMSannotator annotation, RT and ionization-mode
+  predictions, MS2, database METADATA (still described in
+  `DATA_DICTIONARY.md`), isomer score and rank, Step 1 feature quality and
+  feature group. The former sections "Columns added to the Stage 4b rows" and
+  "Isomer score and rank" are folded into these tables.
+* Run values are written in: `time_tolerance`, `mass_tolerance`, adduct
+  weight, `filter_by`, the minimum score for these settings, the number of
+  injections annotated, and from the prediction folder's `model_summary.csv`
+  the RT model, standards, cross-validated errors, window95, void time and
+  the ionization model's standards, detected count and AUC.
+* New in the text: the `score` formula; the `Confidence` evidence rules and
+  the effect of `filter_by`; how `p_detected` was trained (label, model) and
+  its limit (it does not separate compounds that have library MS2 spectra);
+  every `rt_esi_no_prediction_reason` value; the void-time clipping of
+  `rt_pred_within_w95` and `isomer_rt_term`; the MS2 purity and spectrum
+  definitions; the Step 1 quality columns written out (were only listed),
+  with the `_CV` columns marked as uncorrected.
+* The xlsx, Stage files and `run_info.txt` (apart from versions and md5) are
+  unchanged (run 154: 22 tasks, CLU0162 C18, bundle v261119).
+
 # CLUES.xMSannotator 1.9.3
 
 ## MultiDB runscript: no internal test-run number in the generated README
