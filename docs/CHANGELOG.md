@@ -2,6 +2,9 @@
 
 All notable changes to this project will be documented in this file. From 1.1.0, release notes by version are in [`NEWS.md`](../NEWS.md).
 
+### Documentation
+- MultiDB runscript 1.9.6: README databases table ("Use for", endogenous-metabolite removal), `rtmin` / `rtmax`, `feature_id` and Schymanski-level wording. See `NEWS.md`. (2026-12-15)
+
 ### Changed
 - `run_CLUES_xMSannotator.sh` (1.9.1): `#SBATCH --mem=64G` (was 128G); largest measured task 16.3 GB on test study A (C18, all databases, 10 workers, macOS). See `NEWS.md`. (2026-11-20)
 

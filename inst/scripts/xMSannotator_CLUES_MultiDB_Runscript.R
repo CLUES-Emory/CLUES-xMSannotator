@@ -1,7 +1,7 @@
 ###############################################################################
 # xMSannotator CLUES Multi-Database SLURM Run Script
 # Uses: CLUES.xMSannotator::advanced_annotation()
-# Date: 2026-12-12 (CLUES.xMSannotator 1.9.5)
+# Date: 2026-12-15 (CLUES.xMSannotator 1.9.6)
 # Note: Designed for SLURM array jobs with database mapfile support
 #       Run via: run_CLUES_xMSannotator.sh
 # Output: <output_dir>/<mode>/7-<mode>_<study>_xMSannotator/
@@ -524,9 +524,9 @@ if (identical(detect_pct, basename(feature_table_path))) detect_pct <- ""
 # One line per database of the bundle, from each library's README (bundle v261119); keyed by File_name_out without
 # its release tag. A database not listed here is described only by its DATA_DICTIONARY.md.
 db_about <- c(
-  PesticideDB = "Pesticide actives, metabolites, transformation products and formulation inerts from 20 EPA CompTox lists (downloaded 2026-03)",
+  PesticideDB = "Pesticide actives, metabolites, transformation products and formulation inerts from 20 EPA CompTox lists (downloaded 2026-03); compounds classified as endogenous metabolites by chemsource (column `chemsource_level1`, see `DATA_DICTIONARY.md`) removed",
   PFASDB = "PFAS and other organofluorine compounds from 12 EPA CompTox lists",
-  NormanNetworkDB = "Exposure compounds of the NORMAN Suspect List Exchange merged list (SusDat, export 2026-11-06); endogenous metabolites removed",
+  NormanNetworkDB = "Exposure compounds of the NORMAN Suspect List Exchange merged list (SusDat, export 2026-11-06); compounds classified as endogenous metabolites by chemsource (column `chemsource_level1`, see `DATA_DICTIONARY.md`) removed",
   HMDBEndoDB.LipidsByFormula = "Endogenous human metabolites detected or quantified in HMDB 5.0; enumerated lipid species grouped into one row per molecular formula (`HMF_<formula>`)",
   KEGGHumanDB = "KEGG compounds linked to the human metabolism pathway maps (KEGG REST API, downloaded 2026-11-09); the maps also include non-human branches",
   PlastChem = "Chemicals of PlastChem v1.01 (Zenodo 17208791; Wagner, Monclús et al.)",
@@ -535,9 +535,23 @@ db_about <- c(
   BloodExposome = "Chemicals of the Blood Exposome Database v2 (Barupal and Fiehn 2019; Zenodo 10.5281/zenodo.8146024) with BloodPaperCount >= 2",
   RefMetLipidDB = "Blood lipids keyed by molecular formula (`RMF_<formula>`): RefMet lipids reported in human-blood LC-MS studies of the Metabolomics Workbench or in the NIST SRM 1950 interlaboratory exercise (NISTIR 8185)",
   CPDatFunctionalUse = "Substances with a functional use in EPA CPDat v4.0 (Chemicals and Products Database), with their functional-use and product categories")
+# 1.9.6: what each database can be used for (one sentence; bundle v261119)
+db_use <- c(
+  PesticideDB = "Screening for exposure to pesticides and their breakdown products",
+  PFASDB = "Screening for PFAS and other fluorinated chemicals",
+  NormanNetworkDB = "Broad suspect screening for environmental and industrial chemicals and their transformation products",
+  HMDBEndoDB.LipidsByFormula = "Annotating endogenous human metabolites, with lipids at the level of the molecular formula",
+  KEGGHumanDB = "Linking features to metabolic pathways (KEGG compound and pathway IDs)",
+  PlastChem = "Screening for chemicals used in or released from plastics",
+  FooDB = "Annotating diet-derived compounds and food constituents",
+  PharmMet = "Screening for drugs and their human metabolites",
+  BloodExposome = "Prioritizing chemicals that the literature reports in human blood",
+  RefMetLipidDB = "Annotating blood lipids at the level of the molecular formula, with RefMet names",
+  CPDatFunctionalUse = "Screening for chemicals of consumer and industrial products, with their reported uses")
 db_tagged <- grepl("\\.v[0-9]+$", db_ls$File_name_out)
 db_stem <- sub("\\.v[0-9]+$", "", db_ls$File_name_out)
 db_desc <- ifelse(db_stem %in% names(db_about), db_about[db_stem], "Described in the folder's `DATA_DICTIONARY.md`")
+db_use_txt <- ifelse(db_stem %in% names(db_use), db_use[db_stem], "")
 db_release <- ifelse(db_tagged, sub("^.*\\.(v[0-9]+)$", "\\1", db_ls$File_name_out), "")
 # RT model codes of the prediction folder's model_summary.csv (`rt_models`, joined by "+": the mean of those models)
 rt_model_about <- c(
@@ -585,8 +599,8 @@ fc_label <- if (length(fc_name)) sub("_fc$", "", fc_name[1]) else "<label>"
 qa_row <- function(k) {
   step1 <- paste0("Step 1 feature table `", k, "` (by `feature_id`)")
   q <- switch(k,
-    rtmin = c("seconds", "earliest **apex** RT of the feature's detected (not gap-filled) peaks; not a peak start", "", ""),
-    rtmax = c("seconds", "latest apex RT of the feature's detected peaks; not a peak end", "", ""),
+    rtmin = c("seconds", "earliest apex RT among the detected (not gap-filled) peaks grouped into this feature across the injections (with rtmax, the spread of the apex RT over the grouped injections); not a peak start", "", ""),
+    rtmax = c("seconds", "latest apex RT among the detected peaks grouped into this feature across the injections; not a peak end", "", ""),
     n_detected = c("integer", "injections of the Step 1 table (all sample types, blanks included) with a detected peak, not gap-filled", "0 to the injections in the table", ""),
     n_filled = c("integer", "injections given a value by xcms gap filling (no peak detected there)", "", "Many filled values and few detected ones = a weak or sporadic feature"),
     rt_range_10_90 = c("seconds", "90th - 10th percentile of the detected peaks' apex RTs (after RT alignment)", "", "Step 1 quality filter `max_rt_range`; wide = peaks of different compounds or poor alignment"),
@@ -704,7 +718,7 @@ xlsx_columns <- c(
   cr("`rt_cluster`", "integer", "xMSannotator Stage 3-4 (`qualify_rt_clusters()`)",
      sprintf("which of the compound's RT clusters the row is in: its matched features grouped so that no cluster spans more than %s s, numbered from the earliest", time_tolerance),
      "1, 2, ...", sprintf("With `multi_rt_clusters` (this run: %s) a compound can be annotated at several RTs, each its own annotation", multi_rt_clusters)),
-  cr("`feature_id`", "text", "Step 1 feature table", "`F` + 5-digit xcms feature number", "e.g. `F06317`", "Joins every Step 1 table (`Feature ID` in the Steps 2-3 CSV files)"),
+  cr("`feature_id`", "text", "Step 1 feature table", "`F` + 5-digit xcms feature number", "e.g. `F06317`", "Joins every Step 1 table and the Steps 2-3 CSV files (same column name)"),
   cr("`n_rt_clusters`", "integer", "xMSannotator (`count_rt_clusters()`)",
      sprintf("RT clusters (no wider than %s s) among all of the compound's mass matches (all adducts and isotope peaks) before scoring", time_tolerance),
      ">= 1", "1: the compound matched at one RT only; more: the annotation is the best of several candidate peaks, so a chance match is more likely"),
@@ -825,8 +839,8 @@ readme <- c(
   "└── <File_name_out>/                     one folder per database (table below)",
   sprintf("    ├── %s-%s_<File_name_out>_CLUES_Annotation.xlsx   the result", lc_mode, study_id),
   "    ├── DATA_DICTIONARY.md               the database's columns (compound file and METADATA file)",
-  "    ├── run_info.txt                     inputs and md5, versions, settings, counts, run time of this database",
-  sprintf("    └── intermediate/                    intermediate stage files (kept at the lab; %s)", not_delivered), "```", "",
+  sprintf("    ├── intermediate/                    intermediate stage files (kept at the lab; %s)", not_delivered),
+  "    └── run_info.txt                     inputs and md5, versions, settings, counts, run time of this database", "```", "",
   "## Files",
   sprintf("- **xlsx**: `%s` (one row per compound x adduct or isotope x feature) joined with the database METADATA file", final_stage),
   "  (by `compound_id`), the feature table QA columns (by `feature_id`) and the Step 1 `feature_group`. Every column:",
@@ -847,8 +861,9 @@ readme <- c(
   sprintf("Mapfile `%s` (md5 %s). The database files are %s: each database folder's run_info.txt names its two files", basename(config$db_mapfile_path),
           unname(tools::md5sum(config$db_mapfile_path)), not_delivered),
   "(`DB_name`, `Meta_File`) with md5, and `DATA_DICTIONARY.md` describes their columns. Compound counts: run_info.txt.", "",
-  "| Number | Folder | Contents and source | Library release |", "|---|---|---|---|",
-  sprintf("| %s | %s | %s | %s |", db_ls$Number, db_ls$File_name_out, db_desc, db_release), "",
+  "| Number | Folder | Contents and source | Use for | Library release |", "|---|---|---|---|---|",
+  sprintf("| %s | %s | %s | %s | %s |", db_ls$Number, db_ls$File_name_out, db_desc, db_use_txt, db_release), "",
+  "Endogenous metabolites were removed only where the table says so; the other databases keep them and label every compound (endogenous or exogenous; chemsource columns, see `DATA_DICTIONARY.md`).", "",
   "## Inputs",
   "Locations are relative to the folder that holds the mode folders: the top folder of a data delivery package, or the",
   "Step 1 output folder at the lab.",
@@ -862,8 +877,11 @@ readme <- c(
           basename(rt_esi_file), unname(tools::md5sum(rt_esi_file)), rt_window95, rt_void, not_delivered) else "none"), "",
   xlsx_columns,
   "## Schymanski level (column after `Confidence`)",
-  "`schymanski_level` restates `Confidence` on the Schymanski et al. 2014 scale (doi:10.1021/es5002105); `Confidence` is",
-  "unchanged. Level 4 (molecular formula) is split by the evidence xMSannotator used; 4a / 4b are this pipeline's split.",
+  "`schymanski_level` restates `Confidence` on a scale adapted from Schymanski et al. 2014 (doi:10.1021/es5002105), which it does not",
+  "follow exactly; `Confidence` is unchanged. Their Level 4 is an unequivocal molecular formula and Level 5 an exact mass without a",
+  "formula; here 4a / 4b mean a formula supported by isotopes or adducts (other formulas are not excluded), 5 also covers a single-ion",
+  "match, and every row names a candidate compound of the database. Level 4 is split by the evidence xMSannotator used; 4a / 4b are",
+  "this pipeline's split.",
   "- `4a`: Confidence 3 (isotope rows and an adduct, module and RT coherent).",
   "- `4b`: Confidence 2 (two or more adducts, coherent).",
   "- `5`: Confidence 1 (a single M+H / M-H) and 0 (exact mass only).",

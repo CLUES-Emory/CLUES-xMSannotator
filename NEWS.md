@@ -1,3 +1,18 @@
+# CLUES.xMSannotator 1.9.6
+
+## MultiDB runscript: README text from a review of the delivery package (2026-12-15)
+
+* Databases table: new column "Use for" (one sentence per database of bundle v261119), and PesticideDB and
+  NormanNetworkDB state that compounds classified as endogenous metabolites by chemsource were removed; a line under
+  the table says the other databases keep them and label every compound.
+* `rtmin` / `rtmax`: the earliest / latest apex RT among the detected peaks grouped into the feature across the
+  injections, not a peak start / end.
+* `feature_id`: the Steps 2-3 CSV files use the same column name (7-Data_Annotation 0.8.3).
+* Schymanski level section: the scale is adapted from Schymanski et al. 2014 and not followed exactly (4a / 4b =
+  formula supported, not shown unequivocal; 5 also covers a single-ion match; every row names a candidate compound).
+* Layout block: `intermediate/` listed before `run_info.txt`.
+* README text only; the xlsx and `run_info.txt` are unchanged.
+
 # CLUES.xMSannotator 1.9.5
 
 ## MultiDB runscript: README and run_info.txt written for readers of a data delivery
