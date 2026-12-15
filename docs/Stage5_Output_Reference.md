@@ -15,7 +15,7 @@
 | 1 | `compound_id` | character | Compound identifier from the database (e.g., "PEST3133"). If the database provides `compound_id`, those values flow through; otherwise auto-generated as "Formula_1", "Formula_2", etc. |
 | 2 | `Confidence` | integer (0–4) | Numeric confidence level from the evidence-based decision tree. See [Interpreting Confidence](#interpreting-confidence). |
 | 3 | `score` | numeric | Chemical score from multi-evidence evaluation — incorporates adduct count, correlation strength, isotope confirmation, RT scaling, and confidence-level boost. Higher = stronger evidence. See [Interpreting Score](#interpreting-score). |
-| 4 | `Module_RTclust` | character | Combined WGCNA module and RT cluster ID (e.g., "46_1" = module 46, RT cluster 1). Features sharing a `Module_RTclust` co-vary in intensity and co-elute. With `feature_groups` (1.2.0+) the module is the feature group (`as.integer(factor(group))`; for a Step 1 groups file this equals `feature_group`, checked on CLU0127) and the RT cluster is always 1. |
+| 4 | `Module_RTclust` | character | Combined WGCNA module and RT cluster ID (e.g., "46_1" = module 46, RT cluster 1). Features sharing a `Module_RTclust` co-vary in intensity and co-elute. With `feature_groups` (1.2.0+) the module is the feature group (`as.integer(factor(group))`; for a Step 1 groups file this equals `feature_group`, checked on a C18 study) and the RT cluster is always 1. |
 | 5 | `mz` | numeric | Observed mass-to-charge ratio of the detected feature. |
 | 6 | `time` | numeric | Retention time in seconds. |
 | 7 | `MatchCategory` | character | `"Unique"` = this m/z matched exactly one compound. `"Multiple"` = initially matched multiple compounds; the winner was retained after redundancy filtering. |
@@ -114,7 +114,7 @@ For the complete confidence decision tree, see the [Pipeline Workflow Reference]
 - `isomer_score` = 1 x RT + 1 x ionization + 0.5 x references (setting `isomer_score_weights`). `isomer_score_noref` leaves the references out.
 - `isomer_rank` is the rank of `isomer_score` in the group (1 = best, ties share the rank). `isomer_group_n` is the group size; with no isomer the score columns are empty and the rank is 1.
 - **Without RT / ionization-mode predictions** (`rt_esi_prediction_dir` not set; 1.9.0): the score is not computed. `isomer_rank`, `isomer_score`, `isomer_score_noref` and the three term columns are blank; `isomer_group_n` is still filled. Before 1.9.0 these runs got a rank from the references term alone (RT and ionization terms 0 for every isomer). `run_info.txt` says `isomer_rank: computed` or `not computed`.
-- The weights were calibrated on CLU0162 C18 with out-of-fold predictions (truth: Level 1 standards and Level 2a MS2 matches, both well-studied compounds). `total_references` is a popularity prior, not evidence about the feature.
+- The weights were fitted with out-of-fold predictions on a C18 study (truth: Level 1 standards and Level 2a MS2 matches, both well-studied compounds). `total_references` is a popularity prior, not evidence about the feature.
 
 ---
 

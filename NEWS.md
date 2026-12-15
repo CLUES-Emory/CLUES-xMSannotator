@@ -1,3 +1,54 @@
+# CLUES.xMSannotator 1.9.6
+
+## MultiDB runscript: README text from a review of the delivery package (2026-12-15)
+
+* Databases table: new column "Use for" (one sentence per database of bundle v261119), and PesticideDB and
+  NormanNetworkDB state that compounds classified as endogenous metabolites by chemsource were removed; a line under
+  the table says the other databases keep them and label every compound.
+* `rtmin` / `rtmax`: the earliest / latest apex RT among the detected peaks grouped into the feature across the
+  injections, not a peak start / end.
+* `feature_id`: the Steps 2-3 CSV files use the same column name (7-Data_Annotation 0.8.3).
+* Schymanski level section: the scale is adapted from Schymanski et al. 2014 and not followed exactly (4a / 4b =
+  formula supported, not shown unequivocal; 5 also covers a single-ion match; every row names a candidate compound).
+* Layout block: `intermediate/` listed before `run_info.txt`.
+* README text only; the xlsx and `run_info.txt` are unchanged.
+
+# CLUES.xMSannotator 1.9.5
+
+## MultiDB runscript: README and run_info.txt written for readers of a data delivery
+
+The README and `run_info.txt` are written for the readers of a data delivery: they give what is needed to interpret
+the results and how the results were made, without internal notes.
+
+* Internal notes removed from the mode README: the reference study and median ppm error in the `delta_ppm` row, the
+  statement of which data the isomer-score weights were calibrated on (the README now says how the weights act and
+  that the references term favours well-studied compounds), the job-scheduler and script names in the introduction,
+  the note on unfinished tasks, the code path and private repository of the RT / ionization-mode predictor, "not
+  retrained", the references to `MODEL_CARD.md`, and "user-confirmed" for Confidence 4.
+* Inputs: each input is given by its location relative to the folder that holds the mode folders
+  (`<mode>/2-<mode>_<study>_BatchCorrection/...`, built from `study_id` and `lc_mode`), which is the top folder of a
+  data delivery package and the Step 1 output folder at the lab. The sample mapfile is named by file name. The
+  compound database files and the RT / ionization-mode prediction file are said to be not part of a data delivery.
+  The same locations are used in `run_info.txt` ([database], [inputs], [versions], [added columns]); no lab paths.
+* Databases: one line per database (contents, source and release) from each library's README, in place of the
+  internal file names; the file names and md5 stay in each `run_info.txt`.
+* Settings: the two-column value table (labels and values as in `run_info.txt`) now lists only the settings that act
+  in this run; a second table gives the unit and meaning of each. The WGCNA settings (when Step 1 feature groups are
+  used) and `maximum_isotopes` (passed to the package but not used in its calculations) are named below the tables.
+* RT / ionization-mode predictions: model types and cross-validation are stated in the README from the prediction
+  release's files (RT: Retip xgboost and, for C18pos, the 2-step model; ionization mode: random forest).
+* Also: ACN and Hac defined and multiply charged bare ions listed in the `Adduct` row; the detection filter of the
+  annotated Step 1 table given in the `Overall_detected_pct` row; the method document located in the public
+  repository; the `DATA_DICTIONARY.md` counts said to cover the whole database file; intermediate files marked as
+  kept at the lab and not part of a data delivery (README layout and files, and `run_info.txt` [files]).
+* The xlsx is unchanged (cell values identical, HMDBEndoDB.LipidsByFormula, C18pos and C18neg, 1.9.4 vs 1.9.5).
+
+## Documentation
+
+* `README.md`, `NEWS.md` and `docs/`: study IDs, test-run numbers and lab paths removed. Earlier entries name the
+  studies their measurements come from as test study A, B and C; example file names use `CLU0000`. The `AMAP` sample
+  type is no longer in the mapfile example. The compiler note of the installation section is now an instruction.
+
 # CLUES.xMSannotator 1.9.4
 
 ## MultiDB runscript: the generated README is a full column dictionary
@@ -23,15 +74,15 @@
   definitions; the Step 1 quality columns written out (were only listed),
   with the `_CV` columns marked as uncorrected.
 * The xlsx, Stage files and `run_info.txt` (apart from versions and md5) are
-  unchanged (run 154: 22 tasks, CLU0162 C18, bundle v261119).
+  unchanged (22 tasks, test study A (C18), bundle v261119).
 
 # CLUES.xMSannotator 1.9.3
 
 ## MultiDB runscript: no internal test-run number in the generated README
 
-* The isomer-score bullet of the mode README said "Weights from run 97", a CLUES
+* The isomer-score bullet of the mode README said "Weights from run <number>", a CLUES
   test-run number that means nothing to a recipient of a data delivery. It now
-  reads "Weights calibrated on CLU0162 C18 (out-of-fold; ...)". No other change;
+  reads "Weights calibrated on <study> C18 (out-of-fold; ...)". No other change;
   the xlsx is identical (PFAS pos, 1.9.2 vs 1.9.3, 4,045 rows).
 
 # CLUES.xMSannotator 1.9.2
@@ -57,7 +108,7 @@
 ## Job script: 64 GB per task (was 128 GB)
 
 * `run_CLUES_xMSannotator.sh`: `#SBATCH --mem=64G`. The largest measured task
-  for all databases of a bundle on CLU0162 C18 (1,058 injections, Step 1
+  for all databases of a bundle on test study A (C18, 1,058 injections, Step 1
   feature groups, 10 workers) peaked at 16.3 GB (NormanNetwork pos, bundle
   v261117) and 13.4 GB (CPDat pos, v261119), measured on macOS. The 10 workers
   are threads of one R process. 128 GB per array task reserved about 2.8 TB
@@ -103,7 +154,7 @@
   that also holds each peak's `mz` and `time` (kept for the (mz, time)
   fallback join). Those copies came through the `peak` join as well, so the
   Stage files and the runscript xlsx had `mz.x` / `mz.y` and `time.x` /
-  `time.y` with identical values (CLU0162 run 99: 374,209 of 374,209 rows).
+  `time.y` with identical values (test study A: 374,209 of 374,209 rows).
   The `peak` joins (`safe_join_feature_id()`, both Stage 1 files) now take
   only `peak` and the ID column.
   * Stage 2, 3, 4a, 4b, 5 and the xlsx: `mz`, `time` (were `mz.x`, `time.x`;
@@ -124,7 +175,7 @@
     (single M+H / M-H) and 0; `1` = Confidence 4 (`boosted_compounds`).
   * 4a / 4b split Level 4 (molecular formula) by the evidence used; the split
     is this pipeline's, not part of the 2014 scheme.
-  * On CLU0162 (run 93), features whose best annotation is Confidence 3 or 2
+  * On test study A, features whose best annotation is Confidence 3 or 2
     carry one formula at that level in 94.8-98.0% of cases (per feature and
     database); Confidence 1 and 0 in 80.9-92.0%.
   * Level 1 (Step 2 standards) and Level 2a (Step 3 MS2 matches) are not
@@ -150,7 +201,7 @@
     isotopes) get the same values, so the rank belongs to the compound, not to
     a feature.
   * Isomers are annotations with the same `Formula` and the same set of
-    features. On CLU0162 (run 93, 20 database runs) xMSannotator gave such
+    features. On test study A (20 database runs) xMSannotator gave such
     annotations identical confidence and score in every case, and isomers that
     shared a feature always shared the whole feature set.
   * Terms, from the annotation's most intense row, each centred on the group
@@ -165,7 +216,7 @@
     references out. `isomer_rank` is the rank of `isomer_score` in the group
     (1 = best, ties share the rank). `isomer_group_n` counts the group; with no
     isomer the score columns are empty.
-  * Calibration (run 97, CLU0162 C18, out-of-fold predictions):
+  * Calibration (test study A, C18, out-of-fold predictions):
     * The score puts the true isomer alone first 607 / 775 times (Level 1
       standards) and 119 / 174 (Level 2a MS2 matches, not standards).
     * A sequential rank (RT window, then `p_detected`, then references) did
@@ -226,8 +277,8 @@
   inherited from xMSannotator 1.3.2 and assumes 14 columns, but the table has
   12. Any compound reaching this branch stopped the whole run with "undefined
   columns selected". The columns are now selected by name, in the order the code
-  already assigned. Found with the 2026-11-12 database bundle on CLU0162 C18pos
-  (PharmMet and NormanNetwork; run 89). Runs that never reached this branch are
+  already assigned. Found with the 2026-11-12 database bundle on test study A, C18pos
+  (PharmMet and NormanNetwork). Runs that never reached this branch are
   not affected.
 * MultiDB runscript, Section 8: the Stage 4b (or 5) file is read back after
   turning write.table's escaped quote (`\"`) into a doubled quote (`""`), which
@@ -235,7 +286,7 @@
   (NormanNetwork `Myricitrin 2"-O-gallate`) merged the following 12,174 rows into
   one field. The Excel export then failed on the 32,767-character cell limit. A
   shorter merged field would have exported without error and lost the rows.
-  Files without such a quote read as before (13 outputs compared, run 89).
+  Files without such a quote read as before (13 outputs compared).
 
 # CLUES.xMSannotator 1.2.2
 
@@ -248,8 +299,8 @@
     `mapfile_dir` remain as optional overrides. The script stops if either
     folder or `db_mapfile` is missing.
   * `module load R/4.5.2` (was R/4.4.0).
-  * `r_script` is `/clues/~Data_Extraction/xMSannotator/xMSannotator_CLUES_MultiDB_Runscript.R`
-    (was `/clues/~Scripts/`).
+  * `r_script` points to the runscript in the cluster's shared xMSannotator folder
+    (was the older shared scripts folder).
   * A failing `Rscript` now prints the "FAILED: Task ..." summary. Before, `set -e`
     ended the script before the summary.
 * `xMSannotator_CLUES_MultiDB_Runscript.R`: the per-database output folder is
@@ -290,8 +341,8 @@
 
 Results are not comparable with 1.2.0 runs that search a water-loss adduct.
 Both CLUES runscripts search `M+H-H2O` (positive) and `M-H2O-H` (negative).
-Measured with the MultiDB runscript on CLU0127 C18 (confirmed library as
-database, Step 1 Stage 3 groups, 1.5 ppm; 5-Test_Output run 56):
+Measured with the MultiDB runscript on test study B (C18; confirmed library as
+database, Step 1 Stage 3 groups, 1.5 ppm):
 
 * Stage 1 water-loss matches 144 -> 693 (C18pos) and 59 -> 578 (C18neg); the
   old 0.55-0.59 mDa error exceeds 1.5 ppm below m/z ~390, so low-mass
@@ -313,7 +364,7 @@ database, Step 1 Stage 3 groups, 1.5 ppm; 5-Test_Output run 56):
   given, WGCNA peak modules and retention-time clusters are not computed: each
   group is one module and every peak has `rt_cluster` 1, so isotope candidates
   are limited by `time_tolerance` only. Needs `feature_id_column`; every peak
-  must have a group. On CLU0127 (about 10,000 features x 347 injections) a run
+  must have a group. On test study B (about 10,000 features x 347 injections) a run
   took about 30 s instead of 11-17 min, and precision against the confirmed
   library differed by at most 0.01. `NULL` (default) leaves the output unchanged.
 
@@ -327,7 +378,7 @@ Results are not comparable with runs made with the 1.1.0 runscript.
   applied. Without the file, the fold-change filter and WGCNA run as before.
 * New defaults: `filter_by` M+H / M-H (was `NULL`), weight 5 for M+H / M-H
   (was 1), `mass_tolerance` and `isotope_mass_tolerance` 1.5e-6 (were 5e-6 and
-  7.5e-6), `time_tolerance` 2.5 s (was 10). Chosen on CLU0127 C18pos/C18neg
+  7.5e-6), `time_tolerance` 2.5 s (was 10). Chosen on test study B (C18pos/C18neg)
   against the CLUES confirmed library; the evidence is in the Section 5 and 6
   comments.
 * Selects the `*_Untargeted_RAW_Feature_Table_*.txt` file in the Unadjusted
@@ -402,7 +453,7 @@ between versions will otherwise read as a change in data quality.
   opposite charge sign; `filter_compounds_by_polarity()` applies the same rule.
 * `multi_rt_clusters` (default `FALSE`): annotate every retention-time cluster
   a compound matches, each with its own confidence, instead of choosing one.
-  Validated against authentic-standard confirmations on CLU0009: recall of the
+  Validated against authentic-standard confirmations on test study C: recall of the
   confirmed feature rose from 30 to 55 of 72. Output roughly doubles, almost
   entirely as Confidence 0. Untested in combination with
   `redundancy_filtering = TRUE`.

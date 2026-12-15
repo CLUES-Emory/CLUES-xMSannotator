@@ -218,7 +218,7 @@ Within each module, peaks are further sub-grouped by retention time using kernel
 
 Requirements, each checked with an error: `feature_id_column` must be set; `feature_groups` must have columns `feature_id` and `group`; no duplicated `feature_id`; no `NA` group; every peak in the peak table must have a group.
 
-The groups written by HighResolutionExposomics_Workflow Step 1 Stage 3 (v1.7.0+; Markov clustering of RT and intensity-correlation similarity) are `3-{mode}_{study}_Feature_Grouping/{mode}-{study}_Feature_Groups.txt`, with columns `feature_id`, `mz`, `time`, `rtmin`, `rtmax`, `feature_group`; pass `feature_id` and `feature_group` (renamed `group`). Both shipped runscripts do this. On CLU0127 (about 10,000 features x 347 injections) a run with the groups took under 1 min and about 4 GB, against 11-17 min and about 10 GB with WGCNA; precision against the CLUES confirmed library differed by at most 0.01 between the two.
+The groups written by HighResolutionExposomics_Workflow Step 1 Stage 3 (v1.7.0+; Markov clustering of RT and intensity-correlation similarity) are `3-{mode}_{study}_Feature_Grouping/{mode}-{study}_Feature_Groups.txt`, with columns `feature_id`, `mz`, `time`, `rtmin`, `rtmax`, `feature_group`; pass `feature_id` and `feature_group` (renamed `group`). Both shipped runscripts do this. On a C18 study (about 10,000 features x 347 injections) a run with the groups took under 1 min and about 4 GB, against 11-17 min and about 10 GB with WGCNA; precision against the CLUES confirmed library differed by at most 0.01 between the two.
 
 ---
 
@@ -660,7 +660,7 @@ Before diving into the full parameter reference table, use the sections below to
 
 ### Adjust for your instrument
 
-- **`mass_tolerance`** — Decrease to 2–3 ppm for Orbitrap and other high-resolution instruments where mass accuracy is tight. On CLU0127 (Orbitrap Exploris 120) 1–1.5 ppm gave the best precision against the CLUES confirmed library, and the shipped runscripts use 1.5 ppm (`isotope_mass_tolerance` too) with `time_tolerance` 2.5 s; measure your own instrument's error first. Increase to 10–15 ppm for QTOF or lower-resolution instruments where wider windows are needed to capture true matches.
+- **`mass_tolerance`** — Decrease to 2–3 ppm for Orbitrap and other high-resolution instruments where mass accuracy is tight. On a C18 study (Orbitrap Exploris 120) 1–1.5 ppm gave the best precision against the CLUES confirmed library, and the shipped runscripts use 1.5 ppm (`isotope_mass_tolerance` too) with `time_tolerance` 2.5 s; measure your own instrument's error first. Increase to 10–15 ppm for QTOF or lower-resolution instruments where wider windows are needed to capture true matches.
 - **`adduct_table`** — Filter the default 110-adduct table down to adducts relevant to your ionization mode and chromatographic conditions. Running positive-mode C18 data against all 110 adducts (including negative-mode and exotic species) generates unnecessary false matches.
 
 ### Adjust for your study design
