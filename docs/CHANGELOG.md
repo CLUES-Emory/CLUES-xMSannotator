@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file. From 1.1.0, release notes by version are in [`NEWS.md`](../NEWS.md).
 
 ### Changed
-- `run_CLUES_xMSannotator.sh` (1.9.1): `#SBATCH --mem=64G` (was 128G); largest measured task 16.3 GB on CLU0162 C18 (all databases, 10 workers, macOS). See `NEWS.md`. (2026-11-20)
+- `run_CLUES_xMSannotator.sh` (1.9.1): `#SBATCH --mem=64G` (was 128G); largest measured task 16.3 GB on test study A (C18, all databases, 10 workers, macOS). See `NEWS.md`. (2026-11-20)
 
 ### Documentation
 - `readme.md` Installation (R 4.5.2): step-by-step install of the dependencies (Bioconductor Rdisop, impute, preprocessCore; WGCNA; runscript packages) and of the package from `main` with `remotes::install_github(..., repos = BiocManager::repositories())`, an installation check, tested versions, and the cluster files (runscript location, job script, prediction folder; HILIC without predictions). No code change. (2026-11-20)
@@ -21,7 +21,7 @@ All notable changes to this project will be documented in this file. From 1.1.0,
 - MultiDB runscript `schymanski_level` column (1.6.0), placed after `Confidence`: Confidence 3 -> 4a, 2 -> 4b, 1 and 0 -> 5, 4 (boosted) -> 1 (Schymanski et al. 2014; 4a / 4b are this pipeline's split of Level 4). `Confidence`, scores and rows unchanged. See `NEWS.md`. (2026-11-16)
 
 ### Added
-- MultiDB runscript isomer score and rank (1.5.0): per annotation (`compound_id`, `rt_cluster`), the same on all its adduct and isotope rows; isomers = same formula and feature set; `isomer_score` = RT term + ionization term + 0.5 x reference term (centred in the group; setting `isomer_score_weights`), plus `isomer_score_noref`, the three terms, `isomer_rank` and `isomer_group_n`. Calibrated in run 97 (CLU0162, out-of-fold). Rows, confidence and scores unchanged. See `NEWS.md`. (2026-11-15)
+- MultiDB runscript isomer score and rank (1.5.0): per annotation (`compound_id`, `rt_cluster`), the same on all its adduct and isotope rows; isomers = same formula and feature set; `isomer_score` = RT term + ionization term + 0.5 x reference term (centred in the group; setting `isomer_score_weights`), plus `isomer_score_noref`, the three terms, `isomer_rank` and `isomer_group_n`. Calibrated on test study A (out-of-fold). Rows, confidence and scores unchanged. See `NEWS.md`. (2026-11-15)
 
 ### Added
 - MultiDB runscript columns (1.4.0): RT / ionization-mode predictions (by `compound_id`; reference-library `predictions/<release>/xmsannotator_<bundle>/`, optional argument 11) and Step 1 Stage 4 MS2 status and purity (by `feature_id`) added to the Stage 4b rows before the metadata joins; rows, confidence and scores unchanged. See `NEWS.md`. (2026-11-13)
@@ -33,7 +33,7 @@ All notable changes to this project will be documented in this file. From 1.1.0,
 - Stage 3 scoring (1.2.3): `get_data_and_score_for_chemical()` selected columns by position (12:14) in its branch for compounds whose rows span more than `max_diff_rt`. The table has 12 columns, so any compound in that branch stopped the run. Columns are now selected by name. MultiDB runscript Section 8 reads the Stage 4b file after turning `\"` into `""`, so a compound name containing a double quote no longer merges rows. See `NEWS.md`. (2026-11-13)
 
 ### Changed
-- Runscripts (1.2.2): `run_CLUES_xMSannotator.sh` derives its paths from `study_dir` (`2-Data_Extraction/<lc_mode>/`, `1-mzML/<lc_mode>/`), loads R/4.5.2, points `r_script` at `/clues/~Data_Extraction/xMSannotator/`, and reports a failed task. The MultiDB runscript writes `7-<mode>_<study>_<DB>_CLUES_Annotation/` (was `4c-`). See `NEWS.md`. (2026-11-13)
+- Runscripts (1.2.2): `run_CLUES_xMSannotator.sh` derives its paths from `study_dir` (`2-Data_Extraction/<lc_mode>/`, `1-mzML/<lc_mode>/`), loads R/4.5.2, points `r_script` at the cluster's shared xMSannotator folder, and reports a failed task. The MultiDB runscript writes `7-<mode>_<study>_<DB>_CLUES_Annotation/` (was `4c-`). See `NEWS.md`. (2026-11-13)
 
 ### Fixed
 - Adduct table (`sample_adduct_table`, `adduct_table`, test-data copy) corrected (1.2.1): water-loss masses (`M+H-H2O`, `M+H-2H2O`, `2M+3H2O+2H`, `M-H2O-H`, 0.55-1.77 mDa off) and the charges of `M+2K+H` (3) and `M+IsoProp+Na+H` (2); water-loss values in `docs/xMSannotator_Input_Formats.md`. See `NEWS.md`. (2026-11-05)

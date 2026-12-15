@@ -156,7 +156,8 @@ remotes::install_github("CLUES-Emory/CLUES-xMSannotator", ref = "main",
 To update the package, run step 4 again; it reinstalls when `main` has moved.
 
 **Compilers.** On Linux the packages are built from source. The package (`src/match_by_mass.cpp`, Rcpp) and Rdisop need
-a C++ compiler. **UNVERIFIED:** that one is on the PATH after `module load R/4.5.2` on the cluster.
+a C++ compiler. Check that one is on the PATH after `module load R/4.5.2` (for example `which g++`) before
+installing.
 
 Check the installation in the same R:
 
@@ -171,7 +172,7 @@ packageDescription("CLUES.xMSannotator")$RemoteSha   # the main commit that was 
 
 ### Tested versions
 
-R 4.5.2 on macOS (5-Test_Output run 133):
+R 4.5.2 on macOS:
 
 | Package | Version |
 |---|---|
@@ -196,7 +197,8 @@ R 4.5.2 on macOS (5-Test_Output run 133):
 
 ### Running on the cluster
 
-- **Runscript.** The wrapper calls `r_script`, which is `/clues/~Data_Extraction/xMSannotator/xMSannotator_CLUES_MultiDB_Runscript.R`.
+- **Runscript.** The wrapper calls `r_script`, the path of `xMSannotator_CLUES_MultiDB_Runscript.R` in the cluster's shared
+  scripts folder.
   Copy `inst/scripts/xMSannotator_CLUES_MultiDB_Runscript.R` there from the same commit as the installed package.
   `run_info.txt` records the package version and the runscript's md5.
 - **Job script.** Copy `run_CLUES_xMSannotator.sh` for each study and edit its USER CONFIGURATION block.

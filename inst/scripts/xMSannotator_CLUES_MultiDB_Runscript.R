@@ -1,7 +1,7 @@
 ###############################################################################
 # xMSannotator CLUES Multi-Database SLURM Run Script
 # Uses: CLUES.xMSannotator::advanced_annotation()
-# Date: 2026-12-01 (CLUES.xMSannotator 1.9.4)
+# Date: 2026-12-12 (CLUES.xMSannotator 1.9.5)
 # Note: Designed for SLURM array jobs with database mapfile support
 #       Run via: run_CLUES_xMSannotator.sh
 # Output: <output_dir>/<mode>/7-<mode>_<study>_xMSannotator/
@@ -449,7 +449,48 @@ settings <- list(
   pathway_mode = pathway_mode, boosted_compounds = if (is.null(boosted_compounds)) NULL else paste(nrow(boosted_compounds), "rows"),
   isomer_score_weights = paste(names(isomer_score_weights), isomer_score_weights, collapse = ", "),
   n_workers = n_workers)
-settings_lines <- sprintf("| %s | %s |", names(settings), vapply(settings, fmt_setting, ""))
+# README settings tables (1.9.5): only the settings that act in this run (run_info.txt keeps every setting). The
+# two-column value table keeps the run_info.txt values (read by label by the data delivery report); a second table
+# gives unit and meaning.
+wgcna_settings <- c("peak_rt_width", "deep_split", "min_cluster_size", "network_type", "clustering_seed")
+readme_settings <- settings[setdiff(names(settings), c(if (use_feature_groups) wgcna_settings, "maximum_isotopes"))]
+settings_lines <- sprintf("| %s | %s |", names(readme_settings), vapply(readme_settings, fmt_setting, ""))
+setting_about <- list(
+  batch_correction = c("-", "job argument, recorded as given; the runscript always annotates the uncorrected (Unadjusted) Step 1 table"),
+  blank_names = c("-", "sample types (sample mapfile column 4) left out of the injections used for intensity correlation and `mean_int_vec`"),
+  feature_groups = c("-", if (use_feature_groups) "Step 1 Stage 3 feature groups used as xMSannotator's modules (one module per group, RT cluster 1); WGCNA clustering not run"
+                          else "no Step 1 feature groups: features with blank fold change >= `fc_threshold`, grouped into WGCNA modules and RT clusters"),
+  selected_adducts = c("-", "adducts searched in this mode; databases with permanently charged compounds also get bare-ion adducts (run_info.txt `adduct_weights`)"),
+  filter_by = c("-", "primary adduct: a compound without it gets at most Confidence 1 (0 when its score is below 10), and the later evidence upgrade at most 2"),
+  primary_weight = c("-", "adduct weight of M+H / M-H (other adducts 1); the score is multiplied by 10^(highest adduct weight present)"),
+  mass_tolerance = c("fraction of m/z", sprintf("m/z match window for adducts: %s ppm", format(mass_tolerance * 1e6))),
+  time_tolerance = c("seconds", "largest RT spread of the features in one RT cluster of a compound; also the RT window for isotope peaks"),
+  correlation_threshold = c("Pearson r", "minimum intensity correlation between a compound's hub feature and another of its features for that feature to count as evidence; also sets the minimum score"),
+  isotope_mass_tolerance = c("fraction of m/z", if (is.null(isotope_mass_tolerance)) "m/z match window for isotope peaks: NULL = `mass_tolerance`"
+                                                else sprintf("m/z match window for isotope peaks: %s ppm", format(isotope_mass_tolerance * 1e6))),
+  mass_defect_tolerance = c("Da", "how far the charge-corrected spacing between an isotope candidate and its monoisotopic peak may sit from a whole isotope step (a prefilter before `isotope_mass_tolerance`)"),
+  mass_defect_precision = c("Da", "bin width of the mass-defect label (`MD` column)"),
+  intensity_deviation_tolerance = c("fraction", "an isotope peak's intensity ratio to the monoisotopic peak may differ from the theoretical abundance by this fraction of it"),
+  identify_isotopologues_flag = c("TRUE / FALSE", "TRUE: isotope rows are labelled with their substitution (`isotopologue`, enviPat)"),
+  MplusH_abundance_ratio_check = c("TRUE / FALSE", "TRUE: another feature counts as evidence only when it is less intense than the compound's hub feature"),
+  multimer_abundance_check = c("TRUE / FALSE", "check of multimer (2M, 3M) rows against the intensity of the monomer in the Stage 4 rules; FALSE = not applied"),
+  redundancy_filtering = c("TRUE / FALSE", "FALSE: the xlsx keeps every candidate of a feature (Stage 4b); TRUE: one row per m/z and RT (Stage 5)"),
+  multi_rt_clusters = c("TRUE / FALSE", "TRUE: a compound can be annotated at several RTs, each its own annotation (`rt_cluster`)"),
+  min_ions_per_chemical = c("rows", "in the Stage 4 decision rules, a compound with fewer rows (adducts and isotope peaks) gets no confidence from those rules"),
+  level1_primary_adducts = c("-", "adducts that give Confidence 1 as a single match"),
+  pathway_mode = c("-", "pathway step of xMSannotator; `skip` = not run (no pathway term in the score)"),
+  boosted_compounds = c("-", "compounds the laboratory confirmed, matched by m/z (and RT) and given Confidence 4; NULL = none"),
+  isomer_score_weights = c("-", "weights of the RT, ionization and references terms of `isomer_score`"),
+  n_workers = c("threads", "parallel threads for the WGCNA functions of the package; a computing setting"),
+  peak_rt_width = c("seconds", "kernel density bandwidth that splits WGCNA modules into RT clusters"),
+  deep_split = c("0-4", "WGCNA tree-cutting depth (0 = conservative, 4 = aggressive)"),
+  min_cluster_size = c("features", "minimum features per WGCNA module"),
+  network_type = c("-", "WGCNA network type"),
+  clustering_seed = c("-", "random seed of the WGCNA module clustering"))
+settings_about_lines <- vapply(names(readme_settings), function(k) {
+  a <- if (is.null(setting_about[[k]])) c("-", "-") else setting_about[[k]]
+  sprintf("| %s | %s | %s |", k, a[1], a[2])
+}, "")
 # adduct_weights depends on the database (bare-ion pseudo-adducts [M]+ ... for charged compounds): run_info.txt only
 db_settings <- list(adduct_weights = adduct_weights)
 
@@ -467,6 +508,46 @@ metadata_cols <- c("feature_id", "rtmin", "rtmax", "n_detected", "n_filled",
 cv_cols <- grep("_CV$", colnames(feature_table), value = TRUE, ignore.case = TRUE)
 metadata_cols <- unique(c(metadata_cols, cv_cols))
 qa_cols <- setdiff(intersect(metadata_cols, colnames(feature_table)), "feature_id")
+
+# --- Text for readers of a data delivery (1.9.5): no lab paths, no internal notes ---
+# Input locations relative to the folder that holds the <lc_mode> folders (the Step 1 output folder at the lab, the top
+# folder of a data delivery package); files outside it are named by file name only.
+rel_path <- function(p) {
+  p <- gsub("/+", "/", p)
+  b <- gsub("/+", "/", paste0(config$output_base_loc, "/"))
+  if (startsWith(p, b)) substring(p, nchar(b) + 1) else basename(p)
+}
+not_delivered <- "not part of a data delivery"
+# Step 1 writes its detection filter (missing_pct_filter) into the feature table name: ..._<n>pctDetect.txt
+detect_pct <- sub("^.*_([0-9.]+)pctDetect\\.txt$", "\\1", basename(feature_table_path))
+if (identical(detect_pct, basename(feature_table_path))) detect_pct <- ""
+# One line per database of the bundle, from each library's README (bundle v261119); keyed by File_name_out without
+# its release tag. A database not listed here is described only by its DATA_DICTIONARY.md.
+db_about <- c(
+  PesticideDB = "Pesticide actives, metabolites, transformation products and formulation inerts from 20 EPA CompTox lists (downloaded 2026-03)",
+  PFASDB = "PFAS and other organofluorine compounds from 12 EPA CompTox lists",
+  NormanNetworkDB = "Exposure compounds of the NORMAN Suspect List Exchange merged list (SusDat, export 2026-11-06); endogenous metabolites removed",
+  HMDBEndoDB.LipidsByFormula = "Endogenous human metabolites detected or quantified in HMDB 5.0; enumerated lipid species grouped into one row per molecular formula (`HMF_<formula>`)",
+  KEGGHumanDB = "KEGG compounds linked to the human metabolism pathway maps (KEGG REST API, downloaded 2026-11-09); the maps also include non-human branches",
+  PlastChem = "Chemicals of PlastChem v1.01 (Zenodo 17208791; Wagner, Monclús et al.)",
+  FooDB = "Food compounds of FooDB 1.0 (export 2020-04-07) with at least one cited food link",
+  PharmMet = "Parent drugs and drug metabolites of PharmMet DB v1.0 (Jeon et al., Drug Metab Dispos 2025, doi:10.1016/j.dmd.2025.100183)",
+  BloodExposome = "Chemicals of the Blood Exposome Database v2 (Barupal and Fiehn 2019; Zenodo 10.5281/zenodo.8146024) with BloodPaperCount >= 2",
+  RefMetLipidDB = "Blood lipids keyed by molecular formula (`RMF_<formula>`): RefMet lipids reported in human-blood LC-MS studies of the Metabolomics Workbench or in the NIST SRM 1950 interlaboratory exercise (NISTIR 8185)",
+  CPDatFunctionalUse = "Substances with a functional use in EPA CPDat v4.0 (Chemicals and Products Database), with their functional-use and product categories")
+db_tagged <- grepl("\\.v[0-9]+$", db_ls$File_name_out)
+db_stem <- sub("\\.v[0-9]+$", "", db_ls$File_name_out)
+db_desc <- ifelse(db_stem %in% names(db_about), db_about[db_stem], "Described in the folder's `DATA_DICTIONARY.md`")
+db_release <- ifelse(db_tagged, sub("^.*\\.(v[0-9]+)$", "\\1", db_ls$File_name_out), "")
+# RT model codes of the prediction folder's model_summary.csv (`rt_models`, joined by "+": the mean of those models)
+rt_model_about <- c(
+  retip_xgboost = "Retip 2.0 gradient-boosted trees (xgboost) on CDK descriptors of the SMILES",
+  twostep = "the 2-step retention-order model (Kretschmer et al., Nat. Methods 2026; github.com/boecker-lab/2-step), mapped to RT on the standards")
+rt_model_txt <- function(code) {
+  parts <- strsplit(as.character(code), "+", fixed = TRUE)[[1]]
+  d <- ifelse(parts %in% names(rt_model_about), rt_model_about[parts], paste0("`", parts, "`"))
+  if (length(d) > 1) paste0("the mean of ", paste(d, collapse = " and of ")) else d
+}
 
 # --- README section "xlsx columns" (1.9.4): one row per column with its type, where it comes from, how it is made,
 #     its values (blank vs 0) and what it can and cannot be used for. Run values (settings, the prediction folder's
@@ -490,7 +571,7 @@ if (use_rt_esi) {
   ms_val <- function(k) if (k %in% names(ms_row)) ms_row[[k]][1] else NA
   src_file <- file.path(rt_esi_dir, "SOURCE.txt")
   rel_line <- if (file.exists(src_file)) grep("^models:", readLines(src_file, warn = FALSE), value = TRUE)[1] else NA
-  if (!is.na(rel_line)) model_rel <- sub(" *\\(.*$", "", sub("^models: *", "", rel_line))
+  if (!is.na(rel_line)) model_rel <- sub("^reference-library ", "", sub(" *\\(.*$", "", sub("^models: *", "", rel_line)))
 }
 no_pred <- if (use_rt_esi) "" else "**Blank in this run (no predictions).** "
 no_ms2 <- if (use_ms2) "" else "**Blank in this run (no Step 1 MS2 features file).** "
@@ -515,7 +596,9 @@ qa_row <- function(k) {
     median_dppm = c("ppm", "median xcms CentWave `dppm` of the detected peaks (m/z deviation within the peak, whole ppm steps)", "blank without CentWave `verboseColumns: true`", ""),
     median_width = c("seconds", "median peak width (end - start) of the detected peaks", "", "Step 1 quality filters `min_width`, `max_width`"),
     median_n_scans = c("integer", "median number of scans with signal inside the detected peaks", "", "Few scans = poorly sampled peak"),
-    Overall_detected_pct = c("%", "% of the injections of the Step 1 table with a detected (not gap-filled) peak", "0-100", "The Step 2 table annotated here keeps features detected in at least the Step 1 `missing_pct_filter` share"),
+    Overall_detected_pct = c("%", "% of the injections of the Step 1 table with a detected (not gap-filled) peak", "0-100",
+                             paste0("The Step 1 table annotated here keeps only features that pass the Step 1 detection filter (`missing_pct_filter`",
+                                    if (nzchar(detect_pct)) paste0(": ", detect_pct, "%") else "", ")")),
     Overall_nonzero_pct = c("%", "% of the injections with a value > 0, gap-filled values included", "0-100", ""),
     Study_Sample_CV = c("%", "100 x SD / mean of the non-zero intensities of the injections with Sample_type `Study_Sample` (gap-filled values included)", "blank with fewer than 3 non-zero values", "**Uncorrected** intensities: the batch-corrected CVs are in the Step 1 LIMMA table. Includes biological variation"),
     NULL)
@@ -581,7 +664,7 @@ xlsx_columns <- c(
                     "of the hub feature with the compound's other features, over the %s injections) x 10^(highest adduct weight present: %s for M+H / M-H, 1 for the others); ",
                     "x 1 / (0.1 x RT spread + 1) (power 10 when the spread exceeds %s s); 0 when below the minimum ",
                     "100 x 2 x `correlation_threshold` / (0.1 x `time_tolerance` + 1)^3 = %.1f; x c^c, c = the preliminary confidence (c = 0 gives 0); then x 100 when isotope rows are in the same module. ",
-                    "Rows spread wider than `time_tolerance` and single-row groups use a variant with linear weights. Full rules: `docs/xMSannotator_Workflow.md` (Stage 3) of CLUES-xMSannotator"),
+                    "Rows spread wider than `time_tolerance` and single-row groups use a variant with linear weights. Full rules: `docs/xMSannotator_Workflow.md` (Stage 3) of CLUES-xMSannotator (github.com/CLUES-Emory/CLUES-xMSannotator)"),
              time_tolerance, format(n_inj, big.mark = ","), primary_weight, time_tolerance, min_score),
      "0 = no corroborating evidence; values span many orders of magnitude, set mainly by 10^weight and the isotope factor",
      "Ranks the candidates of one feature within this database. Not a probability; not comparable between databases or studies"),
@@ -598,14 +681,15 @@ xlsx_columns <- c(
      "m/z expected for the compound as this adduct: (n x `MonoisotopicMass` + adduct mass) / charge (n = 2 for 2M adducts); isotope rows: the m/z of that isotope peak", "", ""),
   cr("`delta_ppm`", "ppm >= 0", "xMSannotator Stage 4 (`compute_delta_ppm()`)", "1e6 x abs(`theoretical.mz` - `mz`) / `theoretical.mz`, 2 decimals",
      sprintf("match window %s ppm (`mass_tolerance`; isotope rows `isotope_mass_tolerance`)", ppm_txt),
-     "Unsigned; the signed error is `mz` - `theoretical.mz`. On CLU0009 (Orbitrap), authentic-standard matches had a median of 0.33 ppm"),
+     "Unsigned; the signed error is `mz` - `theoretical.mz`"),
   cr("`Name`", "text", "database DB file `name`", "copied", "", "Name of the representative entry; merged entries in the METADATA columns (e.g. `member_names`)"),
   cr("`Formula`", "text", "database DB file `molecular_formula`", "copied", "", "Defines the isomer groups (`isomer_group_n`)"),
   cr("`MonoisotopicMass`", "Da", "database DB file `monoisotopic_mass`", "copied; adducts are computed from it",
      "", "For a permanently charged compound (DB `charge` not 0) the mass of the ion (`DATA_DICTIONARY.md`)"),
   cr("`Adduct`", "text", "xMSannotator Stage 1-2",
      paste0("the adduct of the match, from `selected_adducts` (this run: ", paste(selected_adducts, collapse = ", "),
-            "); `[M]+` / `[M]-`: a permanently charged compound as the bare ion. Suffix `_[+n]`: the isotope peak n mass units above that adduct's monoisotopic ion"),
+            "); ACN = acetonitrile, Hac = acetic acid. `[M]+`, `[M]+2`, ... (positive mode) / `[M]-`, `[M]-2`, ... (negative mode): a permanently charged compound ",
+            "matched as the bare ion of that charge (m/z = `MonoisotopicMass` / abs(charge)). Suffix `_[+n]`: the isotope peak n mass units above that adduct's monoisotopic ion"),
      "", "Monoisotopic rows have no suffix"),
   cr("`mean_int_vec`", "intensity", "xMSannotator", sprintf("arithmetic mean of the feature's intensities over the %s injections annotated (uncorrected, gap-filled values included)", format(n_inj, big.mark = ",")),
      "", "Picks the hub feature (Stage 3) and the row the isomer terms are taken from; not a quantity for statistics"),
@@ -626,14 +710,16 @@ xlsx_columns <- c(
      ">= 1", "1: the compound matched at one RT only; more: the annotation is the best of several candidate peaks, so a chance match is more likely"),
   "",
   "### RT and ionization-mode predictions (joined by `compound_id`)", "",
-  paste0("From `xmsannotator_rt_esi_predictions_", lc_mode, ".csv` (Inputs), made by `7-Data_Annotation/RT_ESI_Prediction/predict_rt_esi_bundle.R` ",
-         "of HighResolutionExposomics_Workflow with the models of ", model_rel, " (not retrained). ",
-         if (use_rt_esi) sprintf(paste0("The models were trained on CLUES authentic standards measured on this LC method: RT model `%s`, %s standards, ",
-                                        "cross-validated median absolute error %s s, window90 %s s, window95 %.2f s, void cutoff %s s; ionization-mode model on %s standards, ",
-                                        "%s of them detected in %s, cross-validated AUC %s (5 folds grouped by ring scaffold). Method, folds and limits: `MODEL_CARD.md` of the release."),
-                                 ms_val("rt_models"), ms_val("n_rt_standards"), ms_val("cv_median_abs_error_sec"), ms_val("window90_sec"), rt_window95, rt_void,
-                                 ms_val("esi_n"), ms_val("esi_n_detected"), lc_mode, ms_val("esi_cv_auc"))
-         else "This run had no prediction file: every column of this block is blank and the isomer score is not computed."), "",
+  if (use_rt_esi) sprintf(paste0(
+    "From `xmsannotator_rt_esi_predictions_%s.csv` (Inputs; %s), predicted from each structure's SMILES with the models of the CLUES ",
+    "reference library (%s). The models were trained on CLUES authentic standards measured on this LC method. ",
+    "**RT:** %s (model code `%s`); %s standards; cross-validated median absolute error %s s (standards eluting after the void cutoff), ",
+    "window90 %s s and window95 %.2f s (90th and 95th percentile of the absolute error over all standards, both RTs clipped at the void cutoff of %s s). ",
+    "**Ionization mode:** a random forest (500 trees) on CDK descriptors of the SMILES; %s standards, %s of them detected in %s; cross-validated AUC %s. ",
+    "Cross-validation: 5 folds grouped by ring scaffold (Bemis-Murcko), so a held-out standard never shares a ring system with the training standards."),
+    lc_mode, not_delivered, model_rel, rt_model_txt(ms_val("rt_models")), ms_val("rt_models"), ms_val("n_rt_standards"), ms_val("cv_median_abs_error_sec"),
+    ms_val("window90_sec"), rt_window95, rt_void, ms_val("esi_n"), ms_val("esi_n_detected"), lc_mode, ms_val("esi_cv_auc"))
+  else "This run had no prediction file: every column of this block is blank and the isomer score is not computed.", "",
   "| Column | Type | From | How it is made | Values | Use and limits |", "|---|---|---|---|---|---|",
   cr("`rt_pred_sec`", "seconds", "prediction file `rt_pred_sec`",
      paste0(no_pred, "structure rows: RT predicted from the structure's SMILES (CDK descriptors) by the RT model; formula rows (a `compound_id` holding several structures, e.g. HMDB `HMF_<formula>`): median of the member structures' predictions"),
@@ -647,7 +733,7 @@ xlsx_columns <- c(
             "trained with label 1 = the standard was confirmed in this polarity in the CLUES reference library, 0 = recorded there as not detected or not applicable. ",
             "Formula rows: the highest member value. 3 decimals"),
      "1 = likely detected, 0 = unlikely; blank = no prediction",
-     "Detection, not ionization efficiency or intensity. Ranks standards well (AUC above) but does not separate compounds that have library MS2 spectra (AUC about 0.5, `MODEL_CARD.md`): any compound with a spectrum in this polarity ionizes in it. Used in `isomer_ion_term`; a low value lowers a candidate's rank, it does not exclude it"),
+     "Detection, not ionization efficiency or intensity. Ranks standards well (AUC above) but does not separate compounds that have library MS2 spectra (AUC about 0.5): any compound with a spectrum in this polarity ionizes in it. Used in `isomer_ion_term`; a low value lowers a candidate's rank, it does not exclude it"),
   cr("`is_rt_standard`", "TRUE / FALSE", "prediction file", paste0(no_pred, "TRUE: the structure is a training standard of the RT model for this mode (its RT was measured on this method)"),
      "", "Its measured RT (CLUES reference library; Steps 2-3 Level 1 matching) is better evidence than `rt_pred_sec`"),
   cr("`rt_esi_no_prediction_reason`", "text", "prediction file `no_prediction_reason`; runscript",
@@ -655,7 +741,7 @@ xlsx_columns <- c(
             "`no_smiles`, `inchikey_mismatch` (SMILES does not give the row's InChIKey), `parse_failed`, `descriptor_timeout`, `rt_descriptors_failed` (RT only: `p_detected` can still be filled), `esi_descriptors_failed` (ionization only)"),
      "blank = predicted", ""),
   cr("`rt_pred_error_sec`", "seconds", "runscript", paste0(no_pred, "`time` - `rt_pred_sec`, 2 decimals, not clipped; formula rows: against the median"),
-     "positive = observed later than predicted", "Late eluters tend to be predicted early (`MODEL_CARD.md`)"),
+     "positive = observed later than predicted", "Late-eluting compounds tend to be predicted too early"),
   cr("`rt_pred_within_w95`", "TRUE / FALSE", "runscript",
      paste0(no_pred, sprintf("TRUE when abs(clip(`time`) - clip(`rt_pred_sec`)) <= window95 (%s), %s as in the model's cross-validation (two unretained compounds count as equal); ", w95_txt, clip_txt),
             "formula rows: clip(`time`) within [clip(min) - window95, clip(max) + window95]"),
@@ -682,14 +768,15 @@ xlsx_columns <- c(
   "",
   "### Database METADATA columns (joined by `compound_id`)", "",
   "Every column of the database's METADATA file except `compound_id`, in that file's order (e.g. IDs, InChIKey, SMILES, source labels, `pubmed_count`, `total_references`).",
-  "Each is described, with its source, fill rate and values, in `DATA_DICTIONARY.md` in the database folder.", "",
+  "Each is described, with its source and values, in `DATA_DICTIONARY.md` in the database folder. The counts there (Filled, Values)",
+  "are over the whole database file, not over the rows of this xlsx.", "",
   "### Isomer score and rank (computed per annotation after the METADATA join)", "",
   "Isomers = annotations of this database with the same `Formula` and exactly the same set of `feature_id`; xMSannotator gives them the same",
   "`Confidence` and `score`, so it cannot order them. Each term below is taken from the annotation's row with the highest `mean_int_vec`, then the",
   "group mean is subtracted (0 = group average; a missing term counts as 0). All rows of an annotation carry the same values.",
-  sprintf("Weights (setting `isomer_score_weights`): RT %s, ionization %s, references %s, calibrated on CLU0162 C18 with out-of-fold predictions",
+  sprintf("Weights (setting `isomer_score_weights`): RT %s, ionization %s, references %s. A larger weight gives that term more influence on the rank.",
           isomer_score_weights[["rt"]], isomer_score_weights[["ion"]], isomer_score_weights[["ref"]]),
-  "(truth: Level 1 standards and Level 2a MS2 matches, both well-studied compounds, so the references weight may favour well-known compounds).",
+  "The references term favours well-studied compounds; `isomer_score_noref` gives the same score without it.",
   sprintf("This run: %s.", if (use_rt_esi) "predictions given, rank and score computed" else "no predictions: only `isomer_group_n` is filled"), "",
   "| Column | Type | From | How it is made | Values | Use and limits |", "|---|---|---|---|---|---|",
   cr("`isomer_group_n`", "integer", "runscript", "annotations in the isomer group", "1 = no isomer (the other isomer columns are then blank, `isomer_rank` 1)", "Large groups = the formula fits many structures in this database"),
@@ -729,43 +816,50 @@ xlsx_columns <- c(
 readme_path <- file.path(step_dir, paste0(lc_mode, "-", study_id, "_xMSannotator_README.md"))
 readme <- c(
   sprintf("# xMSannotator annotation: %s %s", study_id, lc_mode), "",
-  "The Step 1 feature table annotated against each compound database of the mapfile, one database per SLURM array task",
-  "(`run_CLUES_xMSannotator.sh`, `xMSannotator_CLUES_MultiDB_Runscript.R`). Every database is annotated on its own:",
-  "scores and confidence levels compare candidates within one database, not across databases. Nothing is merged.", "",
+  "The Step 1 feature table was annotated with CLUES.xMSannotator (section \"Versions\") against each compound database",
+  "listed below, one database at a time. Every database is annotated on its own: scores and confidence levels compare",
+  "candidates within one database, not across databases. Nothing is merged.", "",
   "## Layout", "```",
   sprintf("7-%s_%s_xMSannotator/", lc_mode, study_id),
   sprintf("├── %s", basename(readme_path)),
   "└── <File_name_out>/                     one folder per database (table below)",
   sprintf("    ├── %s-%s_<File_name_out>_CLUES_Annotation.xlsx   the result", lc_mode, study_id),
-  "    ├── DATA_DICTIONARY.md               the database's columns (DB and METADATA files), from the library folder",
+  "    ├── DATA_DICTIONARY.md               the database's columns (compound file and METADATA file)",
   "    ├── run_info.txt                     inputs and md5, versions, settings, counts, run time of this database",
-  "    └── intermediate/                    advanced_annotation() Stage files, gzipped after the xlsx is written", "```", "",
-  "A database folder with no xlsx, or with uncompressed `intermediate/*.txt`, is from a task that did not finish.", "",
+  sprintf("    └── intermediate/                    intermediate stage files (kept at the lab; %s)", not_delivered), "```", "",
   "## Files",
   sprintf("- **xlsx**: `%s` (one row per compound x adduct or isotope x feature) joined with the database METADATA file", final_stage),
   "  (by `compound_id`), the feature table QA columns (by `feature_id`) and the Step 1 `feature_group`. Every column:",
-  "  section \"xlsx columns\" below. Method: `docs/xMSannotator_Workflow.md` of CLUES-xMSannotator.",
-  "- **DATA_DICTIONARY.md**: the database's own columns (the DB file's and the METADATA file's), copied unchanged from",
-  "  the folder of the METADATA file (the library folder of the bundle). The DB file's `name`, `molecular_formula` and",
+  "  section \"xlsx columns\" below. Method: `docs/xMSannotator_Workflow.md` of CLUES-xMSannotator",
+  "  (github.com/CLUES-Emory/CLUES-xMSannotator).",
+  "- **DATA_DICTIONARY.md**: every column of the database's two files (the compound file and the METADATA file), provided",
+  "  with the database release and copied unchanged. The compound file's `name`, `molecular_formula` and",
   "  `monoisotopic_mass` are `Name`, `Formula` and `MonoisotopicMass` in the xlsx. The other xlsx columns are described",
-  "  below. A library folder without the file gives no copy (`run_info.txt`: `data_dictionary: none`).",
-  "- **intermediate/** (tab-separated, gzipped):",
+  "  below. A database released without a dictionary has none in its folder (`run_info.txt`: `data_dictionary: none`).",
+  sprintf("- **intermediate/**: intermediate stage files, kept at the lab with the run and %s (tab-separated, gzipped):", not_delivered),
   "  `Stage1_mass_matched` (mass matches), `Stage1_peak_clusters` (feature groups or WGCNA modules; same for every database),",
   "  `Stage2_isotope_detection`, `Stage3_chemical_scores`, `Stage3_pathway_*`, `Stage4_confidence_levels`,",
   "  `Stage4a_confidence_levels` (all rows, including incoherent), `Stage4b_confidence_levels` (coherent rows: the xlsx),",
   "  `Stage5_curated_results` (only with redundancy_filtering = TRUE).",
   "  Fields are quoted; a quote inside a field is written as `\\\"`. `data.table::fread()` reads them; `read.table()` needs",
-  "  `\\\"` turned into `\"\"` first (as the runscript does).", "",
-  "## Databases", sprintf("Mapfile: `%s` (md5 %s)", config$db_mapfile_path, unname(tools::md5sum(config$db_mapfile_path))), "",
-  "| Number | File_name_out | DB_name | Meta_File |", "|---|---|---|---|",
-  sprintf("| %s | %s | %s | %s |", db_ls$Number, db_ls$File_name_out, db_ls$DB_name, db_ls$Meta_File), "",
+  "  `\\\"` turned into `\"\"` first.", "",
+  "## Databases",
+  sprintf("Mapfile `%s` (md5 %s). The database files are %s: each database folder's run_info.txt names its two files", basename(config$db_mapfile_path),
+          unname(tools::md5sum(config$db_mapfile_path)), not_delivered),
+  "(`DB_name`, `Meta_File`) with md5, and `DATA_DICTIONARY.md` describes their columns. Compound counts: run_info.txt.", "",
+  "| Number | Folder | Contents and source | Library release |", "|---|---|---|---|",
+  sprintf("| %s | %s | %s | %s |", db_ls$Number, db_ls$File_name_out, db_desc, db_release), "",
   "## Inputs",
-  sprintf("- Feature table: `%s`", feature_table_path),
-  sprintf("- Feature groups: `%s`", if (use_feature_groups) feature_groups_path else "none"),
-  sprintf("- Sample mapfile: `%s` (blank sample types removed: %s)", mapfile_path, paste(blank_names, collapse = ", ")),
-  sprintf("- MS2 features (Step 1 Stage 4): `%s`", if (use_ms2) ms2_features_path else "none"),
-  sprintf("- RT / ionization-mode predictions: %s", if (use_rt_esi) sprintf("`%s` (md5 %s; window95 %.2f s, void %s s)", rt_esi_file,
-          unname(tools::md5sum(rt_esi_file)), rt_window95, rt_void) else "none"), "",
+  "Locations are relative to the folder that holds the mode folders: the top folder of a data delivery package, or the",
+  "Step 1 output folder at the lab.",
+  sprintf("- Feature table (Step 1, uncorrected intensities): `%s`", rel_path(feature_table_path)),
+  sprintf("- Feature groups (Step 1 Stage 3): %s", if (use_feature_groups) sprintf("`%s`", rel_path(feature_groups_path)) else "none (WGCNA clustering)"),
+  sprintf("- Sample mapfile: `%s` (in a data delivery package: the folder of sample mapfiles); blank sample types left out: %s",
+          basename(mapfile_path), paste(blank_names, collapse = ", ")),
+  sprintf("- MS2 features (Step 1 Stage 4): %s", if (use_ms2) sprintf("`%s`", rel_path(ms2_features_path)) else "none"),
+  sprintf("- Compound databases: section \"Databases\"; %s.", not_delivered),
+  sprintf("- RT / ionization-mode predictions: %s", if (use_rt_esi) sprintf("`%s` (md5 %s; window95 %.2f s, void cutoff %s s); %s. Its values are the prediction columns of the xlsx.",
+          basename(rt_esi_file), unname(tools::md5sum(rt_esi_file)), rt_window95, rt_void, not_delivered) else "none"), "",
   xlsx_columns,
   "## Schymanski level (column after `Confidence`)",
   "`schymanski_level` restates `Confidence` on the Schymanski et al. 2014 scale (doi:10.1021/es5002105); `Confidence` is",
@@ -773,16 +867,22 @@ readme <- c(
   "- `4a`: Confidence 3 (isotope rows and an adduct, module and RT coherent).",
   "- `4b`: Confidence 2 (two or more adducts, coherent).",
   "- `5`: Confidence 1 (a single M+H / M-H) and 0 (exact mass only).",
-  "- `1`: Confidence 4 (`boosted_compounds`, user-confirmed).",
+  sprintf("- `1`: Confidence 4 (compounds the laboratory confirmed and listed in the setting `boosted_compounds`; %s).",
+          if (is.null(boosted_compounds)) "none in this run" else paste(nrow(boosted_compounds), "listed in this run")),
   "The named structure is one candidate for the formula; isomers are ordered by `isomer_rank`, not given a higher level.",
   "Level 1 (authentic standards, Step 2) and Level 2a (MS2 library matches, Step 3) are not joined here.", "",
   "## Versions",
   sprintf("- CLUES.xMSannotator %s; %s", as.character(packageVersion("CLUES.xMSannotator")), R.version.string),
-  sprintf("- Runscript: `%s` (md5 %s)", if (length(runscript_path) == 1) runscript_path else "unknown", runscript_md5), "",
+  sprintf("- Runscript: `%s` (md5 %s), in `inst/scripts` of CLUES-xMSannotator", if (length(runscript_path) == 1) basename(runscript_path) else "unknown", runscript_md5), "",
   sprintf("## Settings (%s mode)", charge_type),
-  "Adduct weights: primary_weight on M+H / M-H, 1 on the other adducts; databases with charged compounds also get",
-  "bare-ion adducts ([M]+, [M]-, ...) with weight 1. Each database's full list is in its run_info.txt.", "",
-  "| setting | value |", "|---|---|", settings_lines)
+  "Values as recorded in run_info.txt. Adduct weights: primary_weight on M+H / M-H, 1 on the other adducts; databases with",
+  "charged compounds also get bare-ion adducts ([M]+, [M]-, ...) with weight 1. Each database's full list is in its run_info.txt.", "",
+  "| setting | value |", "|---|---|", settings_lines, "",
+  "What each setting means:", "",
+  "| setting | unit | meaning |", "|---|---|---|", settings_about_lines, "",
+  paste0("Not listed (values in run_info.txt): ",
+         if (use_feature_groups) paste0(paste0("`", wgcna_settings, "`", collapse = ", "), " (WGCNA clustering, not run: the Step 1 feature groups replace it); ") else "",
+         "`maximum_isotopes` (passed to the package but not used in its calculations)."))
 readme_tmp <- paste0(readme_path, ".tmp", Sys.getpid())
 writeLines(readme, readme_tmp)
 if (!file.rename(readme_tmp, readme_path)) stop("Could not write ", readme_path)
@@ -1012,38 +1112,41 @@ run_info <- c(
   sprintf("run_time_min: %.1f", as.numeric(difftime(Sys.time(), run_start, units = "mins"))),
   "",
   "[database]",
-  sprintf("array_index: %s (mapfile Number %s, %s mode)", config$array_index, db_ls[[ii, "Number"]], charge_type),
+  sprintf("array_index: %s (job task number; mapfile Number %s, %s mode)", config$array_index, db_ls[[ii, "Number"]], charge_type),
   sprintf("File_name_out: %s", db_out),
-  sprintf("DB_name: %s (md5 %s)", compound_db_path, unname(tools::md5sum(compound_db_path))),
-  sprintf("Meta_File: %s (md5 %s)", db_metafile_path, unname(tools::md5sum(db_metafile_path))),
-  sprintf("data_dictionary: %s", if (has_dict) sprintf("%s (md5 %s)", dict_src, unname(tools::md5sum(dict_src)))
-          else sprintf("none (no DATA_DICTIONARY.md in %s)", dirname(db_metafile_path))),
-  sprintf("mapfile: %s (md5 %s)", config$db_mapfile_path, unname(tools::md5sum(config$db_mapfile_path))),
+  # database files by their path in the database release (relative to the mapfile's folder); 1.9.5: no lab paths
+  sprintf("DB_name: %s (md5 %s; %s)", db_ls[[ii, "DB_name"]], unname(tools::md5sum(compound_db_path)), not_delivered),
+  sprintf("Meta_File: %s (md5 %s; %s)", db_ls[[ii, "Meta_File"]], unname(tools::md5sum(db_metafile_path)), not_delivered),
+  sprintf("data_dictionary: %s", if (has_dict) sprintf("%s (md5 %s; copied to this folder)", file.path(dirname(db_ls[[ii, "Meta_File"]]), "DATA_DICTIONARY.md"),
+                                                       unname(tools::md5sum(dict_src)))
+          else "none (no DATA_DICTIONARY.md next to the METADATA file)"),
+  sprintf("mapfile: %s (md5 %s; %s)", basename(config$db_mapfile_path), unname(tools::md5sum(config$db_mapfile_path)), not_delivered),
   sprintf("compounds after polarity filter: %d", nrow(compound_table)),
   "",
   "[inputs]",
-  sprintf("feature_table: %s", feature_table_path),
-  sprintf("feature_groups: %s", if (use_feature_groups) feature_groups_path else "none"),
-  sprintf("sample_mapfile: %s", mapfile_path),
+  "locations: relative to the folder that holds the mode folders (top folder of a data delivery package)",
+  sprintf("feature_table: %s", rel_path(feature_table_path)),
+  sprintf("feature_groups: %s", if (use_feature_groups) rel_path(feature_groups_path) else "none"),
+  sprintf("sample_mapfile: %s (in a data delivery package: the folder of sample mapfiles)", basename(mapfile_path)),
   sprintf("features: %d | samples: %d", nrow(peak_table), length(sample_cols)),
   "",
   "[versions]",
   sprintf("CLUES.xMSannotator: %s", as.character(packageVersion("CLUES.xMSannotator"))),
   sprintf("R: %s", R.version.string),
-  sprintf("runscript: %s (md5 %s)", if (length(runscript_path) == 1) runscript_path else "unknown", runscript_md5),
+  sprintf("runscript: %s (md5 %s)", if (length(runscript_path) == 1) basename(runscript_path) else "unknown", runscript_md5),
   "",
   "[settings]",
   sprintf("%s: %s", names(settings), vapply(settings, fmt_setting, "")),
   sprintf("%s: %s", names(db_settings), vapply(db_settings, fmt_setting, "")),
   "",
   "[added columns]",
-  sprintf("rt_esi_predictions: %s", if (use_rt_esi) sprintf("%s (md5 %s)", rt_esi_file, unname(tools::md5sum(rt_esi_file))) else "none"),
+  sprintf("rt_esi_predictions: %s", if (use_rt_esi) sprintf("%s (md5 %s; %s)", basename(rt_esi_file), unname(tools::md5sum(rt_esi_file)), not_delivered) else "none"),
   sprintf("rt_window95_sec: %s | rt_void_sec: %s", rt_window95, rt_void),
   sprintf("rows with rt_pred_sec: %d (structure %d, formula_members %d) | within window95: %d | not in prediction file: %d",
           sum(!is.na(results$rt_pred_sec)), sum(results$rt_pred_source %in% "structure"), sum(results$rt_pred_source %in% "formula_members"),
           sum(results$rt_pred_within_w95 %in% TRUE), sum(results$rt_esi_no_prediction_reason %in% "not_in_prediction_file")),
   sprintf("isomer_rank: %s", if (use_rt_esi) "computed" else "not computed (no RT / ionization-mode predictions; rank, score and term columns blank)"),
-  sprintf("ms2_features: %s", if (use_ms2) sprintf("%s (md5 %s)", ms2_features_path, unname(tools::md5sum(ms2_features_path))) else "none"),
+  sprintf("ms2_features: %s", if (use_ms2) sprintf("%s (md5 %s)", rel_path(ms2_features_path), unname(tools::md5sum(ms2_features_path))) else "none"),
   sprintf("rows with has_ms2: %d | features with has_ms2: %d", sum(results$has_ms2 %in% TRUE), length(unique(results$feature_id[results$has_ms2 %in% TRUE]))),
   "",
   "[counts]",
@@ -1055,6 +1158,7 @@ run_info <- c(
   "[files]",
   sprintf("%s (md5 %s)", basename(output_name), unname(tools::md5sum(output_name))),
   if (has_dict) sprintf("DATA_DICTIONARY.md (md5 %s)", unname(tools::md5sum(dict_dst))),
-  sprintf("intermediate/%s", basename(gz_files)))
+  sprintf("intermediate files (kept at the lab with the run; %s):", not_delivered),
+  sprintf("  intermediate/%s", basename(gz_files)))
 writeLines(run_info, file.path(db_dir, "run_info.txt"))
 cat(sprintf("Run record: %s\n", file.path(db_dir, "run_info.txt")))

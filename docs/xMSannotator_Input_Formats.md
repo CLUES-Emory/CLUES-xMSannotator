@@ -720,7 +720,7 @@ The `advanced_annotation()` function accepts the following parameters:
 | `min_ions_per_chemical` | integer | `2` | Minimum ions required to annotate a chemical |
 | `filter_by` | character vector | `NULL` | Primary adducts for confidence scoring. **Default changed from `c("M-H", "M+H")` to `NULL` on 2026-08-14** — naming a primary ion activates a stricter confidence regime, see below. |
 | `level1_primary_adducts` | character vector | `c("M+H", "M-H")` | Adducts that qualify for Confidence 1 as a single match in the evidence cap. Independent of `filter_by`. |
-| `multi_rt_clusters` | logical | `FALSE` | Annotate every retention-time cluster a compound matches, each with its own confidence, instead of choosing one. On CLU0009, recall of authentic-standard confirmed features rose from 30 to 55 of 72; output roughly doubles, almost entirely as Confidence 0. Untested with `redundancy_filtering = TRUE`. |
+| `multi_rt_clusters` | logical | `FALSE` | Annotate every retention-time cluster a compound matches, each with its own confidence, instead of choosing one. On one study, recall of authentic-standard confirmed features rose from 30 to 55 of 72; output roughly doubles, almost entirely as Confidence 0. Untested with `redundancy_filtering = TRUE`. |
 | `clustering_seed` | integer | `12345` | RNG seed for peak-module clustering. `NULL` leaves the caller's random stream untouched. Ignored with `feature_groups`. |
 | `charge_type` | character | `NULL` | `"pos"` or `"neg"`. Drops compounds whose permanent `charge` has the opposite sign; neutrals are kept in both. `NULL` searches both polarities and warns if the database carries both signs. Does not affect adduct selection. |
 | `network_type` | character | `"unsigned"` | WGCNA network type ("unsigned", "signed", or "signed hybrid"); ignored with `feature_groups` |
@@ -754,7 +754,7 @@ The `advanced_annotation()` function accepts the following parameters:
 > **Runscripts changed again 2026-10-22 (1.2.0):** both shipped runscripts set
 > `filter_by` to `"M+H"` / `"M-H"` again, with adduct weight 5 on M+H / M-H,
 > `mass_tolerance` and `isotope_mass_tolerance` 1.5e-6 and `time_tolerance` 2.5.
-> The `advanced_annotation()` default stays `NULL`. The evidence (CLU0127 against
+> The `advanced_annotation()` default stays `NULL`. The evidence (a C18 study against
 > the CLUES confirmed library) is in the Section 5 and 6 comments of
 > `inst/scripts/xMSannotator_CLUES_MultiDB_Runscript.R`.
 
@@ -768,7 +768,7 @@ adducts it names — switches the confidence rules, via `filter_is_active` in
 | isotope evidence + one adduct | promotes to Confidence 2 | promotes to **Confidence 3** |
 | isotope evidence + ≥2 adducts | promotes to Confidence 2 | promotes to **Confidence 3** |
 
-The effect is large. On the CLU0122 C18pos dataset, with everything else held
+The effect is large. On one C18pos dataset, with everything else held
 constant, this one parameter moved Level 3 from 40 compounds to 136.
 
 Neither setting is right in general. Naming a primary ion is the conservative

@@ -31,7 +31,7 @@ Only three column types are required for annotation:
 |--------|------|-------------|
 | `mz` | numeric | Mass-to-charge ratio |
 | `time` | numeric | Retention time. **Note:** the column is `time`, not `rt` — the runscript renames it to `rt` for `advanced_annotation()`. |
-| Sample intensities | numeric | One column per injection, named by `File.Name` from the mapfile (e.g., `C251203_CLU0122_C18pos_001`, ...) |
+| Sample intensities | numeric | One column per injection, named by `File.Name` from the mapfile (e.g., `C251203_CLU0000_C18pos_001`, ...) |
 
 **Optional but recommended:** `feature_id` (string, e.g., "FT0001") — preserved through the pipeline via the `feature_id_column` parameter.
 
@@ -52,7 +52,7 @@ Column names above are those of Step 1 v1.6.0+ (checked on a v1.7.0 table). Earl
 ### Example (first 3 rows, abbreviated)
 
 ```
-feature_id  mz        time   mzmin     mzmax     ...  Water_fc  ...  C251203_CLU0122_C18pos_001  C251203_CLU0122_C18pos_002
+feature_id  mz        time   mzmin     mzmax     ...  Water_fc  ...  C251203_CLU0000_C18pos_001  C251203_CLU0000_C18pos_002
 F00001      85.00655  2.48   85.00653  85.00658  ...  1.467     ...  451249.51                   449728.24
 F00002      85.02731  97.23  85.02728  85.02735  ...  171241.4  ...  0                           0
 F00005      85.02832  11.58  85.0283   85.02834  ...  44.460    ...  149682.33                   81397.55
@@ -76,16 +76,16 @@ F00005      85.02832  11.58  85.0283   85.02834  ...  44.460    ...  149682.33  
 | `File.Name` | character | Injection file name — must match feature table column names |
 | `Sample.ID` | character | Sample identifier |
 | `Batch` | integer | Batch number |
-| `Sample_type` | character | Sample classification (e.g., `Blank`, `Water`, `NIST`, `AMAP`, `PFAS_QAQC`, `HRE_Pool`, `Study_Sample`) |
+| `Sample_type` | character | Sample classification (e.g., `Blank`, `Water`, `NIST`, `PFAS_QAQC`, `HRE_Pool`, `Study_Sample`) |
 
 ### Example
 
 ```
 File.Name                       Sample.ID             Batch  Sample_type
-C251203_CLU0122_C18pos_001      Instrument_Blank_01   1      Blank
-C251203_CLU0122_C18pos_002      Water_01_01_1         1      Water
-C251203_CLU0122_C18pos_003      NIST1950_01_1         1      NIST
-C251203_CLU0122_C18pos_004      AM-S-Y2506_01_01_1    1      AMAP
+C251203_CLU0000_C18pos_001      Instrument_Blank_01   1      Blank
+C251203_CLU0000_C18pos_002      Water_01_01_1         1      Water
+C251203_CLU0000_C18pos_003      NIST1950_01_1         1      NIST
+C251203_CLU0000_C18pos_004      S0001_1               1      Study_Sample
 ```
 
 ### Purpose
