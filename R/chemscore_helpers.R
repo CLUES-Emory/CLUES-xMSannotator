@@ -71,7 +71,10 @@ group_by_rt_histv2 <- function(mchemicaldata, time_step = 1, max_diff_rt = 10, g
   clusterlabels3 <- replace(clusterlabels3, which(is.na(clusterlabels3) == TRUE), 0)
 
   levelBnum <- paste(groupnum, clusterlabels3, sep = "_")
-  diffmatB <- cbind(levelBnum, mchemicaldata[, -c(11)])
+  # Replace Module_RTclust (dropped by name) with the RT sub-cluster label. Until 1.9.7 this dropped column 11, which
+  # was Module_RTclust before 1.2.3 reordered the caller's columns (compute_chemical_score) and has since been
+  # mean_int_vec: the rows lost their intensities (NA in Stage 3) and kept a second Module_RTclust column.
+  diffmatB <- cbind(levelBnum, mchemicaldata[, setdiff(colnames(mchemicaldata), "Module_RTclust"), drop = FALSE])
   diffmatB <- as.data.frame(diffmatB)
 
   cnames <- colnames(diffmatB)

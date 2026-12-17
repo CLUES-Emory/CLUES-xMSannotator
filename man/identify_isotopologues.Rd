@@ -30,7 +30,7 @@ Annotation data frame with two additional columns:
 \item{isotopologue}{Character. Isotopologue identity label (e.g., "13C:1", "15N:1",
 "13C:1 37Cl:1"). NA for monoisotopic peaks or unmatched isotopes.}
 \item{isotopologue_quality}{Character. Match quality: "confirmed" (m/z and abundance
-match), "mz_only" (m/z match but abundance outside tolerance), or NA (no match).}
+match), "mz_only" (m/z match but abundance outside tolerance, or not checkable because the parent mean intensity is 0 or a mean intensity is NA), or NA (no match).}
 }
 }
 \description{

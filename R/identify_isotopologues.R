@@ -97,7 +97,7 @@ get_isotopologue_labels <- function(formula, isotopes_data) {
 #'     \item{isotopologue}{Character. Isotopologue identity label (e.g., "13C:1", "15N:1",
 #'       "13C:1 37Cl:1"). NA for monoisotopic peaks or unmatched isotopes.}
 #'     \item{isotopologue_quality}{Character. Match quality: "confirmed" (m/z and abundance
-#'       match), "mz_only" (m/z match but abundance outside tolerance), or NA (no match).}
+#'       match), "mz_only" (m/z match but abundance outside tolerance, or not checkable because the parent mean intensity is 0 or a mean intensity is NA), or NA (no match).}
 #'   }
 #'
 #' @keywords internal
@@ -136,6 +136,7 @@ identify_isotopologues <- function(annotation,
 
   n_matched <- 0L
   n_confirmed <- 0L
+  n_ratio_unchecked <- 0L
 
   for (i in which(is_isotope)) {
     formula <- annotation$Formula[i]
@@ -204,7 +205,14 @@ identify_isotopologues <- function(annotation,
       observed_ratio <- annotation$mean_int_vec[i] / annotation$mean_int_vec[parent_idx]
       theoretical_ratio <- candidates$relative_abundance[best_idx]
 
-      if (abs(observed_ratio - theoretical_ratio) <= observed_ratio * intensity_deviation_tolerance) {
+      # A parent with mean intensity 0, or an NA mean, gives a ratio of NaN, Inf or NA: the
+      # abundance cannot be checked, so the row stays mz_only. Before 1.9.7, NaN / NA
+      # stopped the run ("missing value where TRUE/FALSE needed") and Inf passed as
+      # confirmed (Inf <= Inf).
+      if (!is.finite(observed_ratio) || !is.finite(theoretical_ratio)) {
+        annotation$isotopologue_quality[i] <- "mz_only"
+        n_ratio_unchecked <- n_ratio_unchecked + 1L
+      } else if (abs(observed_ratio - theoretical_ratio) <= observed_ratio * intensity_deviation_tolerance) {
         annotation$isotopologue_quality[i] <- "confirmed"
         n_confirmed <- n_confirmed + 1L
       } else {
@@ -219,6 +227,10 @@ identify_isotopologues <- function(annotation,
   cat(sprintf("\n=== Isotopologue Identification ===\n"))
   cat(sprintf("Isotope rows: %d | Identified: %d | Confirmed: %d | mz_only: %d\n",
               n_isotopes, n_matched, n_confirmed, n_matched - n_confirmed))
+  if (n_ratio_unchecked > 0) {
+    cat(sprintf("mz_only without abundance check (parent mean intensity 0, or NA): %d\n",
+                n_ratio_unchecked))
+  }
   cat(sprintf("Unique formulas processed: %d\n", length(formula_cache)))
   cat(sprintf("===================================\n\n"))
 

@@ -28,7 +28,7 @@
 | 14 | `mean_int_vec` | numeric | Mean intensity across all samples for this feature. |
 | 15 | `MD` | numeric | Mass defect — fractional part of the observed m/z (e.g., 0.5 for m/z 775.4994). |
 | 16 | `isotopologue` | character / NA | Specific isotope substitution identified by enviPat (e.g., "18O:1", "13C:2"). NA for monoisotopic peaks or when disabled. |
-| 17 | `isotopologue_quality` | character / NA | `"confirmed"` = m/z and intensity match theoretical pattern. `"mz_only"` = m/z matches but intensity does not. NA for monoisotopic peaks. |
+| 17 | `isotopologue_quality` | character / NA | `"confirmed"` = m/z and intensity match theoretical pattern. `"mz_only"` = m/z matches; intensity does not, or could not be checked (no single monoisotopic parent row in the same module, or parent mean intensity 0 or NA). NA for monoisotopic peaks. |
 | 18 | `Confidence_Level` | character | Human-readable label: "None" (0), "Low" (1), "Medium" (2), "High" (3), "Confirmed" (4). |
 | 19 | `feature_id` | character | Custom feature identifier from the input peak table (e.g., "F13164"). Only present if `feature_id_column` was set in `advanced_annotation()`. |
 
