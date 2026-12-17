@@ -1,7 +1,7 @@
 ###############################################################################
 # xMSannotator CLUES Multi-Database SLURM Run Script
 # Uses: CLUES.xMSannotator::advanced_annotation()
-# Date: 2026-12-15 (CLUES.xMSannotator 1.9.6)
+# Date: 2026-12-16 (CLUES.xMSannotator 1.9.7)
 # Note: Designed for SLURM array jobs with database mapfile support
 #       Run via: run_CLUES_xMSannotator.sh
 # Output: <output_dir>/<mode>/7-<mode>_<study>_xMSannotator/
@@ -712,7 +712,7 @@ xlsx_columns <- c(
      "e.g. m/z 141.0715: bin 8, `0.8`", "A label, not the mass defect: bins 8 and 80 are both `0.8`"),
   cr("`peak`", "integer", "xMSannotator (`lexicographic_rank()`)", "xMSannotator's own feature number: rank of the feature by m/z, then RT, in the annotated table", "one per `feature_id`", "Internal; join on `feature_id`"),
   cr("`isotopologue`", "text", "xMSannotator Stage 4 (enviPat, `identify_isotopologues_flag`)", "the isotope substitution matching an isotope row", "e.g. `13C:1`, `18O:1`; blank on monoisotopic rows", ""),
-  cr("`isotopologue_quality`", "text", "xMSannotator Stage 4", "`confirmed`: m/z and intensity ratio fit the expected isotope pattern; `mz_only`: the m/z fits, the intensity does not",
+  cr("`isotopologue_quality`", "text", "xMSannotator Stage 4", "`confirmed`: m/z and intensity ratio fit the expected isotope pattern; `mz_only`: the m/z fits; the intensity ratio does not, or could not be checked (no single monoisotopic row of the compound and adduct in the same module, or its mean intensity is 0)",
      "blank on monoisotopic rows", "`mz_only` isotope rows are weaker evidence"),
   cr("`Confidence_Level`", "text", "xMSannotator", "`Confidence` in words", "None, Low, Medium, High, Confirmed", ""),
   cr("`rt_cluster`", "integer", "xMSannotator Stage 3-4 (`qualify_rt_clusters()`)",

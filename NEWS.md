@@ -1,3 +1,31 @@
+# CLUES.xMSannotator 1.9.7
+
+## Stage 3: mean intensities kept when a compound's rows are regrouped by retention time (2026-12-16)
+
+* `group_by_rt_histv2()` (`R/chemscore_helpers.R`) replaced `Module_RTclust` with the retention-time sub-cluster label
+  by dropping column 11. Column 11 was `Module_RTclust` until 1.2.3 changed `compute_chemical_score()` to select its
+  columns by name; since then column 11 is `mean_int_vec`. Compounds whose monoisotopic rows in one module span more
+  than `max_diff_rt` (rounded to whole seconds; the runscript's `time_tolerance`, 2.5 s) take this branch, and the rows it kept lost their
+  intensities: `mean_int_vec` was NA in Stage 3 and Stage 4 for those rows and for their isotope rows (re-added with
+  the shared columns only), and they carried a second `Module_RTclust` column, which is what the merge warning
+  "column name 'Module_RTclust' is duplicated in the result" reported. The column is now dropped by name.
+* Found on CLU0158 C18pos (cluster, 1.9.6): PesticideDB, NormanNetworkDB and PharmMet stopped after Stage 4 with
+  `missing value where TRUE/FALSE needed` (see below); their Stage 3 tables had 6, 12 and 3 rows with NA intensity,
+  all for C8H13N3O isomers in one Step 1 feature group (M+Na 9.96 s, M+H 11.72 s, M+H-H2O 12.98 s). With the fix,
+  PesticideDB finishes and, compared with the 1.9.6 output, Stages 1-4 differ only in those 6 intensities.
+* A run where no isotope row was affected finished with the NA intensities and no error; the Stage 4 steps that use
+  `mean_int_vec` (abundance checks, compound coherence) received NA for those rows (their effect not traced).
+
+## identify_isotopologues(): isotope rows whose intensity ratio is not a number
+
+* The observed isotope / parent mean-intensity ratio went into an `if` unchecked, so an NA ratio (as above) or NaN
+  (both means 0) stopped the run, and a parent with mean 0 and an isotope above 0 (ratio Inf) was labelled
+  `confirmed` (`Inf <= Inf`). Now an observed or theoretical ratio that is not finite leaves the row `mz_only` (the
+  abundance is not checked), and the isotopologue summary in the log gives the number of such rows. Rows with finite
+  ratios are labelled as before.
+* `isotopologue_quality` descriptions (function documentation, the MultiDB runscript's mode README,
+  `docs/Stage5_Output_Reference.md`) say that `mz_only` also covers isotope rows whose ratio could not be checked.
+
 # CLUES.xMSannotator 1.9.6
 
 ## MultiDB runscript: README text from a review of the delivery package (2026-12-15)
